@@ -320,25 +320,27 @@ export default function OrderWorkbench() {
           size='small'
           stickyHeader
           sx={{
+            width: '100%',
             minWidth: 1200,
+            tableLayout: 'fixed',
             '& th, & td': { whiteSpace: 'nowrap', px: 0.9, py: 0.75 },
             '& th': { fontSize: '0.78rem' },
           }}
         >
           <TableHead>
             <TableRow>
-              <TableCell sx={{ minWidth: 130 }}>客户</TableCell>
-              <TableCell sx={{ width: 112 }}>下单日期/天数</TableCell>
-              <TableCell sx={{ width: 128 }}>交货日期/欠款天数</TableCell>
-              <TableCell align='right' sx={{ width: 54 }}>箱数</TableCell>
-              <TableCell align='right' sx={{ width: 96 }}>总金额</TableCell>
-              <TableCell align='right' sx={{ width: 88 }}>已收</TableCell>
-              <TableCell align='right' sx={{ width: 88 }}>扣款</TableCell>
-              <TableCell align='right' sx={{ width: 96 }}>欠款</TableCell>
-              <TableCell sx={{ width: 84 }}>状态</TableCell>
-              <TableCell sx={{ width: 200 }}>备注</TableCell>
-              <TableCell sx={{ width: 84 }}>Excel</TableCell>
-              <TableCell sx={{ width: 72 }}>操作</TableCell>
+              <TableCell sx={{ width: 180 }}>客户</TableCell>
+              <TableCell sx={{ width: 132 }}>下单日期/天数</TableCell>
+              <TableCell sx={{ width: 150 }}>交货日期/欠款天数</TableCell>
+              <TableCell align='right' sx={{ width: 62 }}>箱数</TableCell>
+              <TableCell align='right' sx={{ width: 100 }}>总金额</TableCell>
+              <TableCell align='right' sx={{ width: 92 }}>已收</TableCell>
+              <TableCell align='right' sx={{ width: 92 }}>扣款</TableCell>
+              <TableCell align='right' sx={{ width: 100 }}>欠款</TableCell>
+              <TableCell sx={{ width: 76 }}>状态</TableCell>
+              <TableCell sx={{ minWidth: 180 }}>备注</TableCell>
+              <TableCell sx={{ width: 76 }}>Excel</TableCell>
+              <TableCell sx={{ width: 88 }}>操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -365,24 +367,28 @@ export default function OrderWorkbench() {
             ) : (
               orders.map((order) => (
                 <TableRow key={order.id} hover>
-                  <TableCell sx={{ minWidth: 130, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}>
-                    {order.customerName}
+                  <TableCell sx={{ width: 180, maxWidth: 200, overflow: 'hidden', fontWeight: 600 }}>
+                    <Tooltip title={order.customerName} placement='top-start'>
+                      <Box sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {order.customerName}
+                      </Box>
+                    </Tooltip>
                   </TableCell>
-                  <TableCell sx={{ width: 112 }}>{order.orderDateDisplay}</TableCell>
-                  <TableCell sx={{ width: 128, color: order.deliveryDate ? 'text.primary' : 'text.disabled' }}>
+                  <TableCell sx={{ width: 132 }}>{order.orderDateDisplay}</TableCell>
+                  <TableCell sx={{ width: 150, color: order.deliveryDate ? 'text.primary' : 'text.disabled' }}>
                     {order.deliveryDateDisplay}
                   </TableCell>
-                  <TableCell align='right' sx={{ width: 54 }}>{order.totalBoxes}</TableCell>
-                  <TableCell align='right' sx={{ width: 96 }}>{formatFenCurrency(order.totalAmountFen)}</TableCell>
-                  <TableCell align='right' sx={{ width: 88 }}>{formatFenCurrency(order.paidAmountFen)}</TableCell>
-                  <TableCell align='right' sx={{ width: 88 }}>{formatFenCurrency(order.deductionAmountFen)}</TableCell>
-                  <TableCell align='right' sx={{ color: order.dueAmountFen > 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>
+                  <TableCell align='right' sx={{ width: 62 }}>{order.totalBoxes}</TableCell>
+                  <TableCell align='right' sx={{ width: 100 }}>{formatFenCurrency(order.totalAmountFen)}</TableCell>
+                  <TableCell align='right' sx={{ width: 92 }}>{formatFenCurrency(order.paidAmountFen)}</TableCell>
+                  <TableCell align='right' sx={{ width: 92 }}>{formatFenCurrency(order.deductionAmountFen)}</TableCell>
+                  <TableCell align='right' sx={{ width: 100, color: order.dueAmountFen > 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>
                     {formatFenCurrency(order.dueAmountFen)}
                   </TableCell>
-                  <TableCell sx={{ width: 84 }}>
+                  <TableCell sx={{ width: 76 }}>
                     <Chip size='small' color={statusColor(order.status)} label={ORDER_STATUS_LABELS[order.status]} sx={{ height: 24, fontSize: '0.72rem' }} />
                   </TableCell>
-                  <TableCell sx={{ width: 200, maxWidth: 200, overflow: 'hidden' }}>
+                  <TableCell sx={{ minWidth: 180, overflow: 'hidden' }}>
                     {editingNoteId === order.id ? (
                       <Stack direction='row' spacing={0.5} alignItems='center'>
                         <TextField
@@ -410,14 +416,14 @@ export default function OrderWorkbench() {
                           size='small'
                           onClick={() => beginNoteEdit(order)}
                           startIcon={<Edit fontSize='inherit' />}
-                          sx={{ minWidth: 0, maxWidth: 190, justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: order.note ? 'text.primary' : 'text.secondary' }}
+                          sx={{ width: '100%', minWidth: 0, maxWidth: '100%', justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: order.note ? 'text.primary' : 'text.secondary' }}
                         >
                           {order.note || '添加备注'}
                         </Button>
                       </Tooltip>
                     )}
                   </TableCell>
-                  <TableCell sx={{ width: 84 }}>
+                  <TableCell sx={{ width: 76 }}>
                     {order.excelFileExists ? (
                       <Tooltip title='打开原 Excel 文件'>
                         <Button size='small' variant='outlined' onClick={() => void handleOpenExcel(order)} startIcon={<OpenInNew fontSize='small' />} sx={{ minWidth: 0 }}>
@@ -435,7 +441,7 @@ export default function OrderWorkbench() {
                       </Stack>
                     )}
                   </TableCell>
-                  <TableCell sx={{ width: 72 }}>
+                  <TableCell sx={{ width: 88 }}>
                     <Button
                       size='small'
                       onClick={() => void loadOrders()}
