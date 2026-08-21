@@ -265,7 +265,7 @@ export function formatDateForTemplate(date: Date): string {
  */
 export function formatNumberForTemplate(
   num: number,
-  decimals: number = 2
+  decimals = 2
 ): string {
   return num.toLocaleString('en-IN', {
     minimumFractionDigits: decimals,

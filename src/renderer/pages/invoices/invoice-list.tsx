@@ -142,7 +142,7 @@ export default function InvoiceList() {
   // Initial load only
   useEffect(() => {
     void loadInvoices();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Debounced search - reset to first page when search changes
   useEffect(() => {
@@ -159,7 +159,7 @@ export default function InvoiceList() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
 
   const handleArchive = async (id: number, invoiceNumber: string) => {
     if (!window.invoiceApi) return;

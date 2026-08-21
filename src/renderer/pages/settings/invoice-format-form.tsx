@@ -227,6 +227,7 @@ export default function InvoiceFormatForm() {
         dueDate: null,
         gstType: 'INTRA',
         status: 'UNPAID',
+        cancelReason: null,
         notes: 'Thank you for your business!',
         reverseCharge: false,
         reverseChargeText: 'N',

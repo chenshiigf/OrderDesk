@@ -32,7 +32,7 @@ export function formatInvoiceNumber(
   prefix: string | null | undefined,
   number: number,
   suffix: string | null | undefined,
-  padding: number = 4
+  padding = 4
 ): string {
   const paddedNumber = number.toString().padStart(padding, '0');
   return `${prefix || ''}${paddedNumber}${suffix || ''}`;
@@ -43,7 +43,7 @@ export function formatInvoiceNumber(
  */
 export function previewNextInvoiceNumber(
   series: Pick<InvoiceSeries, 'prefix' | 'suffix' | 'nextNumber'>,
-  padding: number = 4
+  padding = 4
 ): string {
   return formatInvoiceNumber(
     series.prefix,
@@ -52,4 +52,3 @@ export function previewNextInvoiceNumber(
     padding
   );
 }
-

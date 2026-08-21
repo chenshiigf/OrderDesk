@@ -112,7 +112,7 @@ export default function ItemList() {
   // Initial load only
   useEffect(() => {
     void loadItems();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Debounced search - reset to first page when search changes
   useEffect(() => {
@@ -123,7 +123,7 @@ export default function ItemList() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
 
   const handleOpenCreateModal = () => {
     setItemModal({ open: true, mode: 'create' });

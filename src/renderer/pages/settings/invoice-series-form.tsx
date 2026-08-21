@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import {
   invoiceSeriesFormSchema,
   InvoiceSeriesFormValues,
@@ -64,7 +65,11 @@ export default function InvoiceSeriesForm({
     formState: { errors, isSubmitting },
     reset,
     watch,
-  } = useForm<InvoiceSeriesFormValues>({
+  } = useForm<
+    z.input<typeof invoiceSeriesFormSchema>,
+    unknown,
+    InvoiceSeriesFormValues
+  >({
     resolver: zodResolver(invoiceSeriesFormSchema),
     defaultValues,
   });
@@ -285,4 +290,3 @@ export default function InvoiceSeriesForm({
     </Dialog>
   );
 }
-

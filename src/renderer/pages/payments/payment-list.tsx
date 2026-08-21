@@ -77,7 +77,7 @@ export default function PaymentListPage() {
       }
     };
     void loadData();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Reload payments when filters or pagination change
   useEffect(() => {
@@ -341,4 +341,3 @@ export default function PaymentListPage() {
     </LocalizationProvider>
   );
 }
-

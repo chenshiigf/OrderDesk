@@ -67,7 +67,7 @@ function listPayments(params: PaymentListParams): PaymentListResponse {
     .all();
 
   // Get customer details for each payment
-  const payments: PaymentWithDetails[] = paymentRows.map((row) => {
+  const payments = paymentRows.map((row) => {
     let customer: { id: number; name: string } | undefined;
 
     if (row.invoice?.customerId) {
@@ -102,7 +102,7 @@ function listPayments(params: PaymentListParams): PaymentListResponse {
         : undefined,
       paymentMethod: row.paymentMethod ?? null,
     };
-  }).filter((p): p is PaymentWithDetails => p !== null);
+  }).filter((p) => p !== null) as PaymentWithDetails[];
 
   return {
     payments,
@@ -210,4 +210,3 @@ export function registerPaymentHandlers() {
     }
   });
 }
-

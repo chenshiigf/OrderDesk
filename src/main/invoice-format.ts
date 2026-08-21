@@ -294,7 +294,7 @@ function duplicateInvoiceFormat(id: number): InvoiceFormat {
   }
 
   // Generate unique name
-  let baseName = existing.name + ' (Copy)';
+  const baseName = existing.name + ' (Copy)';
   let counter = 1;
   let newName = baseName;
 

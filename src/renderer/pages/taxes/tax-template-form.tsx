@@ -20,6 +20,7 @@ import {
 } from '@mui/material';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import {
   taxTemplateFormSchema,
   TaxTemplateFormValues,
@@ -70,7 +71,11 @@ export default function TaxTemplateForm({
     formState: { errors, isSubmitting },
     reset,
     watch,
-  } = useForm<TaxTemplateFormValues>({
+  } = useForm<
+    z.input<typeof taxTemplateFormSchema>,
+    unknown,
+    TaxTemplateFormValues
+  >({
     resolver: zodResolver(taxTemplateFormSchema),
     defaultValues,
   });
@@ -341,4 +346,3 @@ export default function TaxTemplateForm({
     </Dialog>
   );
 }
-
