@@ -255,7 +255,13 @@ test('金额格式和订单日期显示使用整数分及自然日', () => {
       status: 'PENDING_CONFIRMATION',
       dueAmountFen: 2_000_000,
     }, '2026-08-20'),
-    { displayDate: '08-17 下单·3天', ageDays: 3, debtDays: null }
+    {
+      displayDate: '08-17 下单·3天',
+      orderDateDisplay: '08-17 · 3天',
+      deliveryDateDisplay: '—',
+      ageDays: 3,
+      debtDays: null,
+    }
   );
   assert.deepEqual(
     formatOrderDateDisplay({
@@ -264,7 +270,13 @@ test('金额格式和订单日期显示使用整数分及自然日', () => {
       status: 'PENDING_PAYMENT',
       dueAmountFen: 1,
     }, '2026-08-21'),
-    { displayDate: '08-05 出货·欠16天', ageDays: null, debtDays: 16 }
+    {
+      displayDate: '08-05 出货·欠16天',
+      orderDateDisplay: '08-01 · 20天',
+      deliveryDateDisplay: '08-05 · 欠16天',
+      ageDays: 20,
+      debtDays: 16,
+    }
   );
   assert.deepEqual(
     formatOrderDateDisplay({
@@ -273,7 +285,13 @@ test('金额格式和订单日期显示使用整数分及自然日', () => {
       status: 'SETTLED',
       dueAmountFen: 0,
     }, '2026-08-21'),
-    { displayDate: '08-05 出货·已结清', ageDays: null, debtDays: null }
+    {
+      displayDate: '08-05 出货·已结清',
+      orderDateDisplay: '08-01 · 20天',
+      deliveryDateDisplay: '08-05 · 已结清',
+      ageDays: 20,
+      debtDays: null,
+    }
   );
 });
 

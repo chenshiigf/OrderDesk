@@ -147,6 +147,8 @@ function toOrderListItem(
     receivableAmountFen: balance.receivableFen,
     dueAmountFen: balance.dueFen,
     displayDate: dateDisplay.displayDate,
+    orderDateDisplay: dateDisplay.orderDateDisplay,
+    deliveryDateDisplay: dateDisplay.deliveryDateDisplay,
     ageDays: dateDisplay.ageDays,
     debtDays: dateDisplay.debtDays,
   };

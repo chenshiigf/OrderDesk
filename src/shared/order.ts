@@ -37,6 +37,8 @@ export interface OrderDateDisplayInput {
 
 export interface OrderDateDisplay {
   displayDate: string;
+  orderDateDisplay: string;
+  deliveryDateDisplay: string;
   ageDays: number | null;
   debtDays: number | null;
 }
@@ -58,6 +60,8 @@ export interface OrderListItem {
   receivableAmountFen: number;
   dueAmountFen: number;
   displayDate: string;
+  orderDateDisplay: string;
+  deliveryDateDisplay: string;
   ageDays: number | null;
   debtDays: number | null;
 }
@@ -259,23 +263,39 @@ export function formatOrderDateDisplay(
     assertValidLocalDate(input.deliveryDate, 'delivery_date');
   }
 
-  const dateForDisplay = input.deliveryDate ?? input.orderDate;
-  const mmdd = dateForDisplay.slice(5);
+  const orderMmdd = input.orderDate.slice(5);
+  const ageDays = Math.max(0, daysBetweenLocalDates(input.orderDate, today));
+  const orderDateDisplay = `${orderMmdd} · ${ageDays}天`;
   const shipped = input.deliveryDate !== null;
-  if (shipped && (input.status === 'SETTLED' || input.dueAmountFen <= 0)) {
-    return { displayDate: `${mmdd} 出货·已结清`, ageDays: null, debtDays: null };
-  }
-  if (shipped || input.status === 'PENDING_PAYMENT') {
-    if (input.deliveryDate === null) {
-      const ageDays = Math.max(0, daysBetweenLocalDates(input.orderDate, today));
-      return { displayDate: `${mmdd} 下单·${ageDays}天`, ageDays, debtDays: null };
-    }
-    const debtDays = Math.max(0, daysBetweenLocalDates(input.deliveryDate, today));
-    return { displayDate: `${mmdd} 出货·欠${debtDays}天`, ageDays: null, debtDays };
+  if (!shipped) {
+    return {
+      displayDate: `${orderMmdd} 下单·${ageDays}天`,
+      orderDateDisplay,
+      deliveryDateDisplay: '—',
+      ageDays,
+      debtDays: null,
+    };
   }
 
-  const ageDays = Math.max(0, daysBetweenLocalDates(input.orderDate, today));
-  return { displayDate: `${mmdd} 下单·${ageDays}天`, ageDays, debtDays: null };
+  const deliveryMmdd = input.deliveryDate.slice(5);
+  if (input.status === 'SETTLED' || input.dueAmountFen <= 0) {
+    return {
+      displayDate: `${deliveryMmdd} 出货·已结清`,
+      orderDateDisplay,
+      deliveryDateDisplay: `${deliveryMmdd} · 已结清`,
+      ageDays,
+      debtDays: null,
+    };
+  }
+
+  const debtDays = Math.max(0, daysBetweenLocalDates(input.deliveryDate, today));
+  return {
+    displayDate: `${deliveryMmdd} 出货·欠${debtDays}天`,
+    orderDateDisplay,
+    deliveryDateDisplay: `${deliveryMmdd} · 欠${debtDays}天`,
+    ageDays,
+    debtDays,
+  };
 }
 
 export function normalizeWindowsPathKey(value: string) {

@@ -37,7 +37,7 @@ import {
   Search,
   WarningAmber,
 } from '@mui/icons-material';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ExcelIssue, ExcelOrderPreview } from '@shared/excel';
 import {
   formatFenCurrency,
@@ -226,11 +226,9 @@ export default function OrderWorkbench() {
     }
   };
 
-  const tableRows = useMemo(() => orders, [orders]);
-
   return (
     <Box sx={{ width: '100%', maxWidth: 1600, mx: 'auto' }}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent='space-between' alignItems={{ sm: 'center' }} spacing={2} sx={{ mb: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent='space-between' alignItems={{ sm: 'center' }} spacing={1.5} sx={{ mb: 1.5 }}>
         <Box>
           <Typography variant='h4' sx={{ fontWeight: 700, color: 'primary.dark' }}>
             订单工作台
@@ -239,24 +237,35 @@ export default function OrderWorkbench() {
             Excel 是订单原件，这里负责索引、跟进和打开原文件。
           </Typography>
         </Box>
-        <Button
-          variant='contained'
-          startIcon={importLoading ? <CircularProgress size={18} color='inherit' /> : <Add />}
-          onClick={() => void handleImport()}
-          disabled={importLoading}
-          sx={{ minWidth: 'auto', px: 2.5 }}
-        >
-          导入 Excel
-        </Button>
+        <Stack direction='row' spacing={1}>
+          <Button
+            size='small'
+            variant='outlined'
+            startIcon={<Refresh fontSize='small' />}
+            onClick={() => void loadOrders()}
+          >
+            刷新
+          </Button>
+          <Button
+            size='small'
+            variant='contained'
+            startIcon={importLoading ? <CircularProgress size={18} color='inherit' /> : <Add />}
+            onClick={() => void handleImport()}
+            disabled={importLoading}
+            sx={{ minWidth: 'auto', px: 1.75 }}
+          >
+            导入 Excel
+          </Button>
+        </Stack>
       </Stack>
 
-      <Paper variant='outlined' sx={{ mb: 2, overflow: 'hidden' }}>
+      <Paper variant='outlined' sx={{ mb: 1.5, overflow: 'hidden' }}>
         <Tabs
           value={statusTab}
           onChange={(_event, value: StatusTab) => setStatusTab(value)}
           variant='scrollable'
           scrollButtons='auto'
-          sx={{ minHeight: 46, '& .MuiTab-root': { minHeight: 46, px: 1.5 } }}
+          sx={{ minHeight: 42, '& .MuiTab-root': { minHeight: 42, px: 1.25 } }}
         >
           {STATUS_TABS.map((tab) => (
             <Tab
@@ -267,7 +276,7 @@ export default function OrderWorkbench() {
           ))}
         </Tabs>
         <Divider />
-        <Box sx={{ p: 1.5 }}>
+        <Box sx={{ p: 1 }}>
           <TextField
             fullWidth
             size='small'
@@ -306,35 +315,45 @@ export default function OrderWorkbench() {
         </Alert>
       )}
 
-      <TableContainer component={Paper} variant='outlined' sx={{ minHeight: 260 }}>
-        <Table size='small' stickyHeader sx={{ '& th, & td': { whiteSpace: 'nowrap', px: 1.25, py: 1 } }}>
+      <TableContainer component={Paper} variant='outlined' sx={{ minHeight: 260, overflowX: 'auto' }}>
+        <Table
+          size='small'
+          stickyHeader
+          sx={{
+            minWidth: 1200,
+            '& th, & td': { whiteSpace: 'nowrap', px: 0.9, py: 0.75 },
+            '& th': { fontSize: '0.78rem' },
+          }}
+        >
           <TableHead>
             <TableRow>
-              <TableCell>客户</TableCell>
-              <TableCell>日期 / 天数</TableCell>
-              <TableCell align='right'>箱数</TableCell>
-              <TableCell align='right'>总金额</TableCell>
-              <TableCell align='right'>已收</TableCell>
-              <TableCell align='right'>欠款</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell sx={{ width: 220 }}>备注</TableCell>
-              <TableCell>Excel</TableCell>
-              <TableCell>操作</TableCell>
+              <TableCell sx={{ minWidth: 130 }}>客户</TableCell>
+              <TableCell sx={{ width: 112 }}>下单日期/天数</TableCell>
+              <TableCell sx={{ width: 128 }}>交货日期/欠款天数</TableCell>
+              <TableCell align='right' sx={{ width: 54 }}>箱数</TableCell>
+              <TableCell align='right' sx={{ width: 96 }}>总金额</TableCell>
+              <TableCell align='right' sx={{ width: 88 }}>已收</TableCell>
+              <TableCell align='right' sx={{ width: 88 }}>扣款</TableCell>
+              <TableCell align='right' sx={{ width: 96 }}>欠款</TableCell>
+              <TableCell sx={{ width: 84 }}>状态</TableCell>
+              <TableCell sx={{ width: 200 }}>备注</TableCell>
+              <TableCell sx={{ width: 84 }}>Excel</TableCell>
+              <TableCell sx={{ width: 72 }}>操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={10} align='center' sx={{ py: 7 }}>
+                <TableCell colSpan={12} align='center' sx={{ py: 7 }}>
                   <CircularProgress size={28} />
                   <Typography variant='body2' color='text.secondary' sx={{ mt: 1 }}>
                     订单加载中…
                   </Typography>
                 </TableCell>
               </TableRow>
-            ) : tableRows.length === 0 ? (
+            ) : orders.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={10} align='center' sx={{ py: 7 }}>
+                <TableCell colSpan={12} align='center' sx={{ py: 7 }}>
                   <Typography variant='body1' color='text.secondary'>
                     暂无订单
                   </Typography>
@@ -344,20 +363,26 @@ export default function OrderWorkbench() {
                 </TableCell>
               </TableRow>
             ) : (
-              tableRows.map((order) => (
+              orders.map((order) => (
                 <TableRow key={order.id} hover>
-                  <TableCell sx={{ fontWeight: 600 }}>{order.customerName}</TableCell>
-                  <TableCell>{order.displayDate}</TableCell>
-                  <TableCell align='right'>{order.totalBoxes}</TableCell>
-                  <TableCell align='right'>{formatFenCurrency(order.totalAmountFen)}</TableCell>
-                  <TableCell align='right'>{formatFenCurrency(order.paidAmountFen)}</TableCell>
+                  <TableCell sx={{ minWidth: 130, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}>
+                    {order.customerName}
+                  </TableCell>
+                  <TableCell sx={{ width: 112 }}>{order.orderDateDisplay}</TableCell>
+                  <TableCell sx={{ width: 128, color: order.deliveryDate ? 'text.primary' : 'text.disabled' }}>
+                    {order.deliveryDateDisplay}
+                  </TableCell>
+                  <TableCell align='right' sx={{ width: 54 }}>{order.totalBoxes}</TableCell>
+                  <TableCell align='right' sx={{ width: 96 }}>{formatFenCurrency(order.totalAmountFen)}</TableCell>
+                  <TableCell align='right' sx={{ width: 88 }}>{formatFenCurrency(order.paidAmountFen)}</TableCell>
+                  <TableCell align='right' sx={{ width: 88 }}>{formatFenCurrency(order.deductionAmountFen)}</TableCell>
                   <TableCell align='right' sx={{ color: order.dueAmountFen > 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>
                     {formatFenCurrency(order.dueAmountFen)}
                   </TableCell>
-                  <TableCell>
-                    <Chip size='small' color={statusColor(order.status)} label={ORDER_STATUS_LABELS[order.status]} />
+                  <TableCell sx={{ width: 84 }}>
+                    <Chip size='small' color={statusColor(order.status)} label={ORDER_STATUS_LABELS[order.status]} sx={{ height: 24, fontSize: '0.72rem' }} />
                   </TableCell>
-                  <TableCell sx={{ maxWidth: 220 }}>
+                  <TableCell sx={{ width: 200, maxWidth: 200, overflow: 'hidden' }}>
                     {editingNoteId === order.id ? (
                       <Stack direction='row' spacing={0.5} alignItems='center'>
                         <TextField
@@ -385,18 +410,20 @@ export default function OrderWorkbench() {
                           size='small'
                           onClick={() => beginNoteEdit(order)}
                           startIcon={<Edit fontSize='inherit' />}
-                          sx={{ minWidth: 0, maxWidth: 210, justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: order.note ? 'text.primary' : 'text.secondary' }}
+                          sx={{ minWidth: 0, maxWidth: 190, justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: order.note ? 'text.primary' : 'text.secondary' }}
                         >
                           {order.note || '添加备注'}
                         </Button>
                       </Tooltip>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell sx={{ width: 84 }}>
                     {order.excelFileExists ? (
-                      <Button size='small' variant='outlined' onClick={() => void handleOpenExcel(order)} startIcon={<OpenInNew fontSize='small' />} sx={{ minWidth: 0 }}>
-                        打开
-                      </Button>
+                      <Tooltip title='打开原 Excel 文件'>
+                        <Button size='small' variant='outlined' onClick={() => void handleOpenExcel(order)} startIcon={<OpenInNew fontSize='small' />} sx={{ minWidth: 0 }}>
+                          打开
+                        </Button>
+                      </Tooltip>
                     ) : (
                       <Stack direction='row' spacing={0.5} alignItems='center'>
                         <Tooltip title='Excel 文件不存在'>
@@ -408,12 +435,15 @@ export default function OrderWorkbench() {
                       </Stack>
                     )}
                   </TableCell>
-                  <TableCell>
-                    <Tooltip title='刷新这一列表'>
-                      <IconButton size='small' onClick={() => void loadOrders()} aria-label='刷新订单列表'>
-                        <Refresh fontSize='small' />
-                      </IconButton>
-                    </Tooltip>
+                  <TableCell sx={{ width: 72 }}>
+                    <Button
+                      size='small'
+                      onClick={() => void loadOrders()}
+                      startIcon={<Refresh fontSize='small' />}
+                      sx={{ minWidth: 0, px: 0.5 }}
+                    >
+                      刷新
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))
