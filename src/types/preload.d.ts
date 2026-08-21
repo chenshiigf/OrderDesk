@@ -71,6 +71,15 @@ import {
   ExportReportParams,
   ExportReportResponse,
 } from '@shared/report';
+import type {
+  ExcelFileSelection,
+  ExcelFileStatus,
+  ExcelOrderPreview,
+  ExcelResyncPreview,
+  ExcelResyncRequest,
+  ExcelTemplateProfile,
+  ExcelRelocationResult,
+} from '@shared/excel';
 
 declare global {
   interface Window {
@@ -207,6 +216,20 @@ declare global {
       getPaymentReport(params: PaymentReportParams): Promise<PaymentReportResponse>;
       getGstReport(params: GstReportParams): Promise<GstReportResponse>;
       exportReport(params: ExportReportParams): Promise<ExportReportResponse>;
+    };
+    excelApi?: {
+      chooseExcelFile(): Promise<ExcelFileSelection>;
+      checkExcelFile(filePath: string): Promise<ExcelFileStatus>;
+      openExcelFile(filePath: string): Promise<{ opened: true; path: string }>;
+      parseExcelPreview(
+        sourcePath: string,
+        profile?: ExcelTemplateProfile
+      ): Promise<ExcelOrderPreview>;
+      relocateExcelFile(
+        oldPath: string,
+        orderId?: number
+      ): Promise<ExcelRelocationResult>;
+      resyncExcelPreview(payload: ExcelResyncRequest): Promise<ExcelResyncPreview>;
     };
   }
 }

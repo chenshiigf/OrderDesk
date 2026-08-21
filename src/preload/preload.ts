@@ -59,6 +59,7 @@ import {
   PaymentIpcChannel,
   InvoiceFormatIpcChannel,
   ReportIpcChannel,
+  ExcelIpcChannel,
 } from '@shared/ipc';
 import {
   InvoiceReportParams,
@@ -84,6 +85,15 @@ import {
   GeneratePdfRequest,
   GeneratePdfResponse,
 } from '@shared/invoice-format';
+import {
+  ExcelFileSelection,
+  ExcelFileStatus,
+  ExcelOrderPreview,
+  ExcelRelocationResult,
+  ExcelResyncPreview,
+  ExcelResyncRequest,
+  ExcelTemplateProfile,
+} from '@shared/excel';
 import { contextBridge, ipcRenderer } from 'electron';
 
 const companyApi = {
@@ -543,6 +553,27 @@ const reportApi = {
     ipcRenderer.invoke(ReportIpcChannel.Export, params) as Promise<ExportReportResponse>,
 };
 
+const excelApi = {
+  chooseExcelFile: () =>
+    ipcRenderer.invoke(ExcelIpcChannel.ChooseFile) as Promise<ExcelFileSelection>,
+  checkExcelFile: (filePath: string) =>
+    ipcRenderer.invoke(ExcelIpcChannel.CheckFile, filePath) as Promise<ExcelFileStatus>,
+  openExcelFile: (filePath: string) =>
+    ipcRenderer.invoke(ExcelIpcChannel.OpenFile, filePath) as Promise<{
+      opened: true;
+      path: string;
+    }>,
+  parseExcelPreview: (sourcePath: string, profile?: ExcelTemplateProfile) =>
+    ipcRenderer.invoke(ExcelIpcChannel.ParsePreview, { sourcePath, profile }) as Promise<ExcelOrderPreview>,
+  relocateExcelFile: (oldPath: string, orderId?: number) =>
+    ipcRenderer.invoke(
+      ExcelIpcChannel.RelocateFile,
+      { oldPath, orderId }
+    ) as Promise<ExcelRelocationResult>,
+  resyncExcelPreview: (payload: ExcelResyncRequest) =>
+    ipcRenderer.invoke(ExcelIpcChannel.ResyncPreview, payload) as Promise<ExcelResyncPreview>,
+};
+
 contextBridge.exposeInMainWorld('companyApi', companyApi);
 contextBridge.exposeInMainWorld('customerApi', customerApi);
 contextBridge.exposeInMainWorld('invoiceSeriesApi', invoiceSeriesApi);
@@ -554,3 +585,4 @@ contextBridge.exposeInMainWorld('invoiceApi', invoiceApi);
 contextBridge.exposeInMainWorld('paymentApi', paymentApi);
 contextBridge.exposeInMainWorld('invoiceFormatApi', invoiceFormatApi);
 contextBridge.exposeInMainWorld('reportApi', reportApi);
+contextBridge.exposeInMainWorld('excelApi', excelApi);

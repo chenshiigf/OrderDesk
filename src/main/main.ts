@@ -12,6 +12,7 @@ import { registerInvoiceHandlers } from './invoice';
 import { registerPaymentHandlers } from './payment';
 import { registerInvoiceFormatHandlers } from './invoice-format';
 import { registerReportHandlers } from './report';
+import { registerExcelHandlers } from './excel-ipc';
 import { updateElectronApp } from 'update-electron-app';
 
 if (!started && !process.argv.includes('--squirrel-firstrun')) {
@@ -135,3 +136,4 @@ registerInvoiceHandlers();
 registerPaymentHandlers();
 registerInvoiceFormatHandlers();
 registerReportHandlers();
+registerExcelHandlers();

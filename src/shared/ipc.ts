@@ -119,6 +119,15 @@ export enum ReportIpcChannel {
   Export = 'report:export',
 }
 
+export enum ExcelIpcChannel {
+  ChooseFile = 'excel:choose-file',
+  CheckFile = 'excel:check-file',
+  OpenFile = 'excel:open-file',
+  ParsePreview = 'excel:parse-preview',
+  RelocateFile = 'excel:relocate-file',
+  ResyncPreview = 'excel:resync-preview',
+}
+
 export function formatIpcError(error: unknown) {
   if (error instanceof Error) {
     return error.message;

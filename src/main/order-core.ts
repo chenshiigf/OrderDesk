@@ -379,3 +379,17 @@ export function deleteOrder(db: OrderDatabase, orderId: number) {
     throw new Error(`Order ${orderId} not found`);
   }
 }
+
+export function isOrderExcelPathKeyUsed(
+  db: OrderDatabase,
+  pathKey: string,
+  excludeOrderId?: number
+) {
+  const normalizedPathKey = normalizeWindowsPathKey(pathKey);
+  const matches = db
+    .select({ id: ordersTable.id })
+    .from(ordersTable)
+    .where(eq(ordersTable.excelPathKey, normalizedPathKey))
+    .all();
+  return matches.some((order) => order.id !== excludeOrderId);
+}
