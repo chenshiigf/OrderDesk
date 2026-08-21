@@ -128,6 +128,15 @@ export enum ExcelIpcChannel {
   ResyncPreview = 'excel:resync-preview',
 }
 
+export enum OrderIpcChannel {
+  List = 'order:list',
+  Get = 'order:get',
+  CreateFromPreview = 'order:create-from-preview',
+  UpdateNote = 'order:update-note',
+  UpdateStatus = 'order:update-status',
+  RelocateExcelFile = 'order:relocate-excel-file',
+}
+
 export function formatIpcError(error: unknown) {
   if (error instanceof Error) {
     return error.message;

@@ -2,6 +2,7 @@ export enum Routes {
   SelectCompany = '/',
   NewCompany = '/new-company',
   Dashboard = '/dashboard',
+  Orders = '/orders',
 
   Customers = '/customers',
   NewCustomer = '/customers?newCustomer=true',

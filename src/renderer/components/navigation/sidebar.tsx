@@ -21,6 +21,7 @@ import {
   LocalOffer,
   Payments,
   Assessment,
+  TableView,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router';
 import { Routes } from '@/common/routes';
@@ -38,6 +39,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
   const menuItems = [
     { text: 'Dashboard', icon: <Dashboard />, path: Routes.Dashboard },
+    { text: '订单工作台', icon: <TableView />, path: Routes.Orders },
     { text: 'Invoices', icon: <Receipt />, path: Routes.Invoices },
     { text: 'Payments', icon: <Payments />, path: Routes.Payments },
     { text: 'Reports', icon: <Assessment />, path: Routes.Reports },

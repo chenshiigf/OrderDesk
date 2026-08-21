@@ -59,6 +59,18 @@ export interface SetOrderStatusInput {
   deliveryDate?: string | null;
 }
 
+export interface UpdateOrderNoteInput {
+  orderId: number;
+  note: string | null;
+}
+
+export interface UpdateOrderExcelFileInput {
+  orderId: number;
+  excelPath: string;
+  excelFilename: string;
+  excelPathKey?: string;
+}
+
 function asExecutor(value: unknown) {
   return value as OrderExecutor;
 }
@@ -312,6 +324,82 @@ export function updateOrderTotalAmount(
       throw new Error(`Order ${input.orderId} not found`);
     }
     return synchronizeAutomaticStatus(executor, updated);
+  });
+}
+
+export function updateOrderNote(
+  db: OrderDatabase,
+  input: UpdateOrderNoteInput
+): OrderSnapshot {
+  if (!Number.isSafeInteger(input.orderId) || input.orderId <= 0) {
+    throw new Error('order_id must be a positive integer');
+  }
+  if (input.note !== null && typeof input.note !== 'string') {
+    throw new Error('note must be text or null');
+  }
+  const note = input.note?.trim() || null;
+  return db.transaction((transaction) => {
+    const executor = asExecutor(transaction);
+    const current = getOrder(executor, input.orderId);
+    const updated = executor
+      .update(ordersTable)
+      .set({ note, updatedAt: new Date() })
+      .where(eq(ordersTable.id, current.id))
+      .returning()
+      .get();
+    if (!updated) {
+      throw new Error(`Order ${current.id} not found`);
+    }
+    return snapshotFor(executor, updated);
+  });
+}
+
+export function updateOrderExcelFile(
+  db: OrderDatabase,
+  input: UpdateOrderExcelFileInput
+): OrderSnapshot {
+  if (!Number.isSafeInteger(input.orderId) || input.orderId <= 0) {
+    throw new Error('order_id must be a positive integer');
+  }
+  if (typeof input.excelPath !== 'string' || input.excelPath.trim() === '') {
+    throw new Error('excel_path must not be blank');
+  }
+  if (typeof input.excelFilename !== 'string' || input.excelFilename.trim() === '') {
+    throw new Error('excel_filename must not be blank');
+  }
+  const excelPath = input.excelPath.trim();
+  if (!windowsPath.isAbsolute(excelPath) && !nativeIsAbsolute(excelPath)) {
+    throw new Error('excel_path must be an absolute path');
+  }
+  const excelPathKey = normalizeWindowsPathKey(input.excelPathKey ?? excelPath);
+
+  return db.transaction((transaction) => {
+    const executor = asExecutor(transaction);
+    const current = getOrder(executor, input.orderId);
+    const duplicate = executor
+      .select({ id: ordersTable.id })
+      .from(ordersTable)
+      .where(eq(ordersTable.excelPathKey, excelPathKey))
+      .all()
+      .find((row) => row.id !== current.id);
+    if (duplicate) {
+      throw new Error('An order with this excel path already exists');
+    }
+    const updated = executor
+      .update(ordersTable)
+      .set({
+        excelPath,
+        excelFilename: input.excelFilename.trim(),
+        excelPathKey,
+        updatedAt: new Date(),
+      })
+      .where(eq(ordersTable.id, current.id))
+      .returning()
+      .get();
+    if (!updated) {
+      throw new Error(`Order ${current.id} not found`);
+    }
+    return snapshotFor(executor, updated);
   });
 }
 

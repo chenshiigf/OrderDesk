@@ -7,10 +7,13 @@ import {
 } from './excel-file-service.ts';
 import type { ExcelFileSystem } from './excel-file-service.ts';
 import type {
+  ExcelFieldRule,
   ExcelIssue,
   ExcelOrderField,
   ExcelOrderPreview,
+  ExcelRowAnchorRule,
   ExcelTemplateProfile,
+  ExcelValueTransform,
 } from '../shared/excel.ts';
 
 interface WorkbookCell {
@@ -20,6 +23,8 @@ interface WorkbookCell {
 interface WorksheetLike {
   name: string;
   getCell(address: string): WorkbookCell;
+  rowCount?: number;
+  actualRowCount?: number;
 }
 
 interface WorkbookLike {
@@ -91,8 +96,88 @@ function assertCellReference(cell: string, field: ExcelOrderField) {
   }
 }
 
+function assertColumnReference(column: string, field: ExcelOrderField) {
+  if (!/^[A-Za-z]{1,3}$/.test(column)) {
+    throw errorIssue('INVALID_CELL_REFERENCE', `Invalid column reference: ${column}`, field);
+  }
+}
+
+function isRecordWithStringCode(value: unknown): value is ExcelIssue {
+  return (
+    isRecord(value) &&
+    typeof value.code === 'string' &&
+    typeof value.message === 'string'
+  );
+}
+
+function isCellRule(rule: ExcelFieldRule): rule is { cell: string; transform?: ExcelValueTransform } {
+  return 'cell' in rule;
+}
+
+function normalizeAnchorLabel(value: unknown) {
+  return typeof value === 'string'
+    ? value.trim().replace(/[：:]\s*$/, '')
+    : '';
+}
+
+function readRowAnchorValue(
+  worksheet: WorksheetLike,
+  rule: ExcelRowAnchorRule,
+  field: ExcelOrderField
+) {
+  assertColumnReference(rule.rowAnchor.column, field);
+  assertColumnReference(rule.valueColumn, field);
+  const labels = new Set(rule.rowAnchor.labels.map(normalizeAnchorLabel));
+  const maxRow = Math.max(worksheet.actualRowCount ?? 0, worksheet.rowCount ?? 0);
+  const matches: number[] = [];
+  for (let row = 1; row <= maxRow; row += 1) {
+    const anchor = unwrapCellValue(
+      worksheet.getCell(`${rule.rowAnchor.column}${row}`).value
+    );
+    if (labels.has(normalizeAnchorLabel(anchor))) {
+      matches.push(row);
+    }
+  }
+  if (matches.length === 0) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `Configured template anchor was not found in column ${rule.rowAnchor.column}: ${rule.rowAnchor.labels.join(', ')}`,
+      field
+    );
+  }
+  if (matches.length !== 1) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_AMBIGUOUS',
+      `Configured template anchor has multiple matches in column ${rule.rowAnchor.column}: ${matches.join(', ')}`,
+      field
+    );
+  }
+  return unwrapCellValue(worksheet.getCell(`${rule.valueColumn}${matches[0]}`).value);
+}
+
+function applyValueTransform(value: unknown, transform?: ExcelValueTransform) {
+  if (transform === 'strip-order-label' && typeof value === 'string') {
+    return value.trim().replace(/下单\s*$/, '').trim();
+  }
+  return value;
+}
+
 export function parseAmountFen(value: unknown): number {
-  if (typeof value !== 'number' && typeof value !== 'string') {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error('Amount must contain a non-negative number with at most 2 decimals');
+    }
+    const scaled = value * 100;
+    const rounded = Math.round(scaled);
+    if (Math.abs(scaled - rounded) > 1e-7) {
+      throw new Error('Amount must contain a non-negative number with at most 2 decimals');
+    }
+    if (!Number.isSafeInteger(rounded) || BigInt(rounded) > MAX_SAFE_FEN) {
+      throw new Error('Amount is too large');
+    }
+    return rounded;
+  }
+  if (typeof value !== 'string') {
     throw new Error('Amount must be a number or text');
   }
   const text = String(value)
@@ -232,18 +317,24 @@ export async function parseExcelOrderPreview(
 
     const rawValues = new Map<ExcelOrderField, unknown>();
     for (const field of ['customerName', 'orderDate', 'totalBoxes', 'totalAmountFen'] as ExcelOrderField[]) {
-      const cellRule = profile.fields[field];
-      if (!cellRule || typeof cellRule.cell !== 'string') {
+      const fieldRule = profile.fields[field];
+      if (!fieldRule) {
         preview.errors.push(
-          errorIssue('INVALID_CELL_REFERENCE', `No cell configured for ${field}`, field)
+          errorIssue('INVALID_CELL_REFERENCE', `No cell or anchor configured for ${field}`, field)
         );
         continue;
       }
       try {
-        assertCellReference(cellRule.cell, field);
-        rawValues.set(field, unwrapCellValue(worksheet.getCell(cellRule.cell).value));
+        let rawValue: unknown;
+        if (isCellRule(fieldRule)) {
+          assertCellReference(fieldRule.cell, field);
+          rawValue = unwrapCellValue(worksheet.getCell(fieldRule.cell).value);
+        } else {
+          rawValue = readRowAnchorValue(worksheet, fieldRule, field);
+        }
+        rawValues.set(field, applyValueTransform(rawValue, fieldRule.transform));
       } catch (error) {
-        if (isRecord(error) && error.code === 'INVALID_CELL_REFERENCE') {
+        if (isRecordWithStringCode(error)) {
           preview.errors.push(error as unknown as ExcelIssue);
         } else {
           preview.errors.push(

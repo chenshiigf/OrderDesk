@@ -10,6 +10,7 @@ import {
 } from './excel-file-service.ts';
 import { parseExcelOrderPreview } from './excel-parser.ts';
 import { createResyncPreview } from './excel-resync.ts';
+import { PRODUCTION_ORDER_EXCEL_PROFILE } from './excel-template-profile.ts';
 import type { ExcelResyncRequest, ExcelTemplateProfile } from '../shared/excel.ts';
 
 export function registerExcelHandlers() {
@@ -44,7 +45,10 @@ export function registerExcelHandlers() {
       payload: { sourcePath: string; profile?: ExcelTemplateProfile }
     ) => {
       try {
-        return await parseExcelOrderPreview(payload.sourcePath, payload.profile);
+        return await parseExcelOrderPreview(
+          payload.sourcePath,
+          payload.profile ?? PRODUCTION_ORDER_EXCEL_PROFILE
+        );
       } catch (error) {
         throw new Error(formatIpcError(error));
       }
@@ -72,7 +76,10 @@ export function registerExcelHandlers() {
     ExcelIpcChannel.ResyncPreview,
     async (_event, payload: ExcelResyncRequest) => {
       try {
-        return await createResyncPreview(payload);
+        return await createResyncPreview({
+          ...payload,
+          profile: payload.profile ?? PRODUCTION_ORDER_EXCEL_PROFILE,
+        });
       } catch (error) {
         throw new Error(formatIpcError(error));
       }

@@ -60,6 +60,7 @@ import {
   InvoiceFormatIpcChannel,
   ReportIpcChannel,
   ExcelIpcChannel,
+  OrderIpcChannel,
 } from '@shared/ipc';
 import {
   InvoiceReportParams,
@@ -94,6 +95,16 @@ import {
   ExcelResyncRequest,
   ExcelTemplateProfile,
 } from '@shared/excel';
+import type {
+  CreateOrderFromPreviewRequest,
+  OrderDetailsView,
+  OrderListFilters,
+  OrderListResponse,
+  OrderSnapshotView,
+  RelocateOrderExcelResponse,
+  UpdateOrderNoteRequest,
+  UpdateOrderStatusRequest,
+} from '@shared/order';
 import { contextBridge, ipcRenderer } from 'electron';
 
 const companyApi = {
@@ -574,6 +585,27 @@ const excelApi = {
     ipcRenderer.invoke(ExcelIpcChannel.ResyncPreview, payload) as Promise<ExcelResyncPreview>,
 };
 
+const orderApi = {
+  listOrders: (filters?: OrderListFilters) =>
+    ipcRenderer.invoke(OrderIpcChannel.List, filters) as Promise<OrderListResponse>,
+  getOrder: (orderId: number) =>
+    ipcRenderer.invoke(OrderIpcChannel.Get, orderId) as Promise<OrderDetailsView>,
+  createOrderFromPreview: (payload: CreateOrderFromPreviewRequest) =>
+    ipcRenderer.invoke(
+      OrderIpcChannel.CreateFromPreview,
+      payload
+    ) as Promise<OrderSnapshotView>,
+  updateNote: (payload: UpdateOrderNoteRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.UpdateNote, payload) as Promise<OrderDetailsView>,
+  updateStatus: (payload: UpdateOrderStatusRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.UpdateStatus, payload) as Promise<OrderDetailsView>,
+  relocateExcelFile: (orderId: number) =>
+    ipcRenderer.invoke(
+      OrderIpcChannel.RelocateExcelFile,
+      orderId
+    ) as Promise<RelocateOrderExcelResponse>,
+};
+
 contextBridge.exposeInMainWorld('companyApi', companyApi);
 contextBridge.exposeInMainWorld('customerApi', customerApi);
 contextBridge.exposeInMainWorld('invoiceSeriesApi', invoiceSeriesApi);
@@ -586,3 +618,4 @@ contextBridge.exposeInMainWorld('paymentApi', paymentApi);
 contextBridge.exposeInMainWorld('invoiceFormatApi', invoiceFormatApi);
 contextBridge.exposeInMainWorld('reportApi', reportApi);
 contextBridge.exposeInMainWorld('excelApi', excelApi);
+contextBridge.exposeInMainWorld('orderApi', orderApi);

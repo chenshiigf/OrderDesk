@@ -21,6 +21,7 @@ import PaymentList from './pages/payments/payment-list';
 import InvoiceFormatSettings from './pages/settings/invoice-format-settings';
 import InvoiceFormatForm from './pages/settings/invoice-format-form';
 import ReportsPage from './pages/reports/reports-page';
+import OrderWorkbench from './pages/orders/order-workbench';
 
 export default function AppRoutes() {
   return (
@@ -33,6 +34,8 @@ export default function AppRoutes() {
 
       <Route path='/' element={<MainLayout />}>
         <Route path='dashboard' element={<Dashboard />} />
+
+        <Route path='orders' element={<OrderWorkbench />} />
 
         <Route path='customers' element={<CustomerList />} />
 

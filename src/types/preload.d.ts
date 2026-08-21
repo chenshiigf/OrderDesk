@@ -80,6 +80,16 @@ import type {
   ExcelTemplateProfile,
   ExcelRelocationResult,
 } from '@shared/excel';
+import type {
+  CreateOrderFromPreviewRequest,
+  OrderDetailsView,
+  OrderListFilters,
+  OrderListResponse,
+  OrderSnapshotView,
+  RelocateOrderExcelResponse,
+  UpdateOrderNoteRequest,
+  UpdateOrderStatusRequest,
+} from '@shared/order';
 
 declare global {
   interface Window {
@@ -230,6 +240,16 @@ declare global {
         orderId?: number
       ): Promise<ExcelRelocationResult>;
       resyncExcelPreview(payload: ExcelResyncRequest): Promise<ExcelResyncPreview>;
+    };
+    orderApi?: {
+      listOrders(filters?: OrderListFilters): Promise<OrderListResponse>;
+      getOrder(orderId: number): Promise<OrderDetailsView>;
+      createOrderFromPreview(
+        payload: CreateOrderFromPreviewRequest
+      ): Promise<OrderSnapshotView>;
+      updateNote(payload: UpdateOrderNoteRequest): Promise<OrderDetailsView>;
+      updateStatus(payload: UpdateOrderStatusRequest): Promise<OrderDetailsView>;
+      relocateExcelFile(orderId: number): Promise<RelocateOrderExcelResponse>;
     };
   }
 }

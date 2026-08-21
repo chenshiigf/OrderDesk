@@ -35,6 +35,8 @@ export interface ExcelIssue {
     | 'TEMPLATE_NOT_CONFIGURED'
     | 'WORKSHEET_NOT_FOUND'
     | 'INVALID_CELL_REFERENCE'
+    | 'TEMPLATE_ANCHOR_NOT_FOUND'
+    | 'TEMPLATE_ANCHOR_AMBIGUOUS'
     | 'VALIDATION_ERROR'
     | 'READ_ERROR';
   message: string;
@@ -47,9 +49,23 @@ export type ExcelOrderField =
   | 'totalBoxes'
   | 'totalAmountFen';
 
+export type ExcelValueTransform = 'strip-order-label';
+
 export interface ExcelCellRule {
   cell: string;
+  transform?: ExcelValueTransform;
 }
+
+export interface ExcelRowAnchorRule {
+  rowAnchor: {
+    column: string;
+    labels: string[];
+  };
+  valueColumn: string;
+  transform?: ExcelValueTransform;
+}
+
+export type ExcelFieldRule = ExcelCellRule | ExcelRowAnchorRule;
 
 export interface ExcelWorksheetRule {
   name?: string;
@@ -59,7 +75,7 @@ export interface ExcelWorksheetRule {
 export interface ExcelTemplateProfile {
   id: string;
   worksheet: ExcelWorksheetRule;
-  fields: Record<ExcelOrderField, ExcelCellRule>;
+  fields: Record<ExcelOrderField, ExcelFieldRule>;
 }
 
 export interface ExcelOrderPreview {
