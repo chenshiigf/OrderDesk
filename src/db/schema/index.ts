@@ -11,3 +11,6 @@ export * from './invoice-items';
 export * from './invoice-item-taxes-discounts';
 export * from './invoice-taxes-discounts';
 export * from './invoice-payments';
+export * from './orders';
+export * from './order-transactions';
+export * from './order-status-history';

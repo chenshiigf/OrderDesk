@@ -43,6 +43,7 @@ function openDatabase(filePath: string, options?: { fileMustExist?: boolean }) {
     const sqliteDb = new Database(filePath, {
       fileMustExist: options?.fileMustExist ?? false,
     });
+    sqliteDb.pragma('foreign_keys = ON');
 
     const db = drizzle(sqliteDb);
 
