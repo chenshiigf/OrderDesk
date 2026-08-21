@@ -1,8 +1,13 @@
 import { dialog, ipcMain } from 'electron';
 import { OrderIpcChannel, formatIpcError } from '../shared/ipc.ts';
 import type {
+  ConfirmOrderDeliveryRequest,
+  ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderTransactionRequest,
   OrderListFilters,
+  PreviewOrderExcelSyncRequest,
+  RecordOrderTransactionRequest,
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
 } from '../shared/order.ts';
@@ -10,8 +15,13 @@ import { chooseExcelFile } from './excel-file-service.ts';
 import { getActiveDb } from './company-manager.ts';
 import {
   createOrderFromPreview,
+  confirmOrderDelivery,
+  confirmOrderExcelSync,
+  deleteOrderTransaction,
   getOrder,
   listOrders,
+  previewOrderExcelSync,
+  recordOrderTransaction,
   relocateOrderExcelFile,
   updateOrderNote,
   updateOrderStatus,
@@ -89,6 +99,88 @@ export function registerOrderHandlers() {
         assertObject(payload, 'payload');
         const orderId = assertPositiveId(payload.orderId, 'order_id');
         return updateOrderStatus(getActiveDb(), { ...payload, orderId });
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.ConfirmDelivery,
+    async (_event, payload: ConfirmOrderDeliveryRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        if (typeof payload.deliveryDate !== 'string') {
+          throw new Error('delivery_date must be text');
+        }
+        return confirmOrderDelivery(getActiveDb(), {
+          orderId,
+          deliveryDate: payload.deliveryDate,
+        });
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.RecordTransaction,
+    async (_event, payload: RecordOrderTransactionRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        return recordOrderTransaction(getActiveDb(), {
+          orderId,
+          type: payload.type,
+          amountFen: payload.amountFen,
+          note: payload.note ?? null,
+        });
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.DeleteTransaction,
+    async (_event, payload: DeleteOrderTransactionRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const transactionId = assertPositiveId(payload.transactionId, 'transaction_id');
+        return deleteOrderTransaction(getActiveDb(), transactionId);
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.PreviewExcelSync,
+    async (_event, payload: PreviewOrderExcelSyncRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        return await previewOrderExcelSync(getActiveDb(), { orderId });
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.ConfirmExcelSync,
+    async (_event, payload: ConfirmOrderExcelSyncRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        if (!payload.expectedOld || typeof payload.expectedOld !== 'object') {
+          throw new Error('expected_old is required');
+        }
+        return await confirmOrderExcelSync(getActiveDb(), {
+          orderId,
+          expectedOld: payload.expectedOld,
+        });
       } catch (error) {
         throw new Error(formatIpcError(error));
       }

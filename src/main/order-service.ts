@@ -1,11 +1,15 @@
-import { and, asc, desc, eq, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, like, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { OrderDatabase, OrderSnapshot } from './order-core.ts';
 import {
+  confirmOrderDelivery as confirmOrderDeliveryCore,
   createOrder,
+  deleteOrderTransaction as deleteOrderTransactionCore,
   getOrderSnapshot,
   isOrderExcelPathKeyUsed,
+  recordOrderTransaction as recordOrderTransactionCore,
   setOrderStatus,
+  updateOrderFromExcel as updateOrderFromExcelCore,
   updateOrderExcelFile,
   updateOrderNote as updateOrderNoteCore,
 } from './order-core.ts';
@@ -15,12 +19,22 @@ import {
   relocateExcelFile,
 } from './excel-file-service.ts';
 import type { ExcelFileSystem } from './excel-file-service.ts';
-import type { ExcelFileSelection, ExcelOrderPreview } from '../shared/excel.ts';
+import { createResyncPreview } from './excel-resync.ts';
+import { PRODUCTION_ORDER_EXCEL_PROFILE } from './excel-template-profile.ts';
+import type {
+  ExcelFileSelection,
+  ExcelOrderPreview,
+  ExcelOrderPreviewFields,
+  ExcelResyncPreview,
+  ExcelTemplateProfile,
+} from '../shared/excel.ts';
 import {
   calculateOrderBalance,
   formatOrderDateDisplay,
   isOrderStatus,
   localDateText,
+  ORDER_DEBT_DAYS_VALUES,
+  type OrderDebtDaysFilter,
   type OrderListFilters,
   type OrderListItem,
   type OrderListResponse,
@@ -52,6 +66,27 @@ export interface UpdateOrderStatusOptions {
   deliveryDate?: string | null;
 }
 
+export interface RecordOrderTransactionOptions {
+  orderId: number;
+  type: 'PAYMENT' | 'DEDUCTION';
+  amountFen: number;
+  note?: string | null;
+}
+
+export interface ConfirmOrderDeliveryOptions {
+  orderId: number;
+  deliveryDate: string;
+}
+
+export interface PreviewOrderExcelSyncOptions {
+  orderId: number;
+  profile?: ExcelTemplateProfile;
+}
+
+export interface ConfirmOrderExcelSyncOptions extends PreviewOrderExcelSyncOptions {
+  expectedOld: ExcelOrderPreviewFields;
+}
+
 export interface RelocateOrderExcelOptions {
   orderId: number;
   chooseFile: () => Promise<ExcelFileSelection>;
@@ -66,7 +101,7 @@ export type RelocateOrderExcelResult =
       order: OrderDetails;
     };
 
-function buildConditions(filters: OrderListFilters, includeStatus: boolean) {
+function buildConditions(filters: OrderListFilters) {
   const conditions: SQL[] = [];
   const search = filters.search?.trim();
   if (search) {
@@ -78,9 +113,6 @@ function buildConditions(filters: OrderListFilters, includeStatus: boolean) {
     if (searchCondition) {
       conditions.push(searchCondition);
     }
-  }
-  if (includeStatus && filters.status) {
-    conditions.push(eq(ordersTable.status, filters.status));
   }
   return conditions.length > 0 ? and(...conditions) : undefined;
 }
@@ -180,40 +212,50 @@ function emptyCounts(): OrderStatusCounts {
   };
 }
 
+function assertDebtDaysFilter(value: OrderDebtDaysFilter | undefined) {
+  if (value !== undefined && !(ORDER_DEBT_DAYS_VALUES as readonly number[]).includes(value)) {
+    throw new Error('debt_days_min must be 7, 15, 30, or 60');
+  }
+}
+
+function passesDebtDaysFilter(order: OrderListItem, threshold: OrderDebtDaysFilter | undefined) {
+  if (threshold === undefined) {
+    return true;
+  }
+  return (
+    order.deliveryDate !== null &&
+    order.dueAmountFen > 0 &&
+    order.debtDays !== null &&
+    order.debtDays >= threshold
+  );
+}
+
 export function listOrders(
   db: OrderDatabase,
   filters: OrderListFilters = {}
 ): OrderListResponse {
-  const searchWhere = buildConditions(filters, false);
-  const statusCounts = db
-    .select({
-      status: ordersTable.status,
-      count: sql<number>`count(*)`,
-    })
-    .from(ordersTable)
-    .where(searchWhere)
-    .groupBy(ordersTable.status)
-    .all();
+  assertDebtDaysFilter(filters.debtDaysMin);
   const counts = emptyCounts();
-  for (const row of statusCounts) {
-    if (isOrderStatus(row.status)) {
-      counts[row.status] = Number(row.count);
-      counts.all += Number(row.count);
-    }
-  }
-
   const orders = db
     .select()
     .from(ordersTable)
-    .where(buildConditions(filters, true))
+    .where(buildConditions(filters))
     .orderBy(desc(ordersTable.orderDate), desc(ordersTable.id))
     .all();
   const byOrder = transactionsByOrder(db);
   const today = getToday(filters);
+  const otherFilters = orders
+    .map((order) => toOrderListItem(order, byOrder.get(order.id) ?? [], today))
+    .filter((order) => passesDebtDaysFilter(order, filters.debtDaysMin));
+  for (const order of otherFilters) {
+    counts[order.status] += 1;
+    counts.all += 1;
+  }
+  const visibleOrders = filters.status
+    ? otherFilters.filter((order) => order.status === filters.status)
+    : otherFilters;
   return {
-    orders: orders.map((order) =>
-      toOrderListItem(order, byOrder.get(order.id) ?? [], today)
-    ),
+    orders: visibleOrders,
     counts,
   };
 }
@@ -275,6 +317,96 @@ export function updateOrderStatus(
 ) {
   setOrderStatus(db, input);
   return getOrder(db, input.orderId, today);
+}
+
+export function confirmOrderDelivery(
+  db: OrderDatabase,
+  input: ConfirmOrderDeliveryOptions,
+  today = localDateText()
+) {
+  confirmOrderDeliveryCore(db, input);
+  return getOrder(db, input.orderId, today);
+}
+
+export function recordOrderTransaction(
+  db: OrderDatabase,
+  input: RecordOrderTransactionOptions,
+  today = localDateText()
+) {
+  recordOrderTransactionCore(db, input);
+  return getOrder(db, input.orderId, today);
+}
+
+export function deleteOrderTransaction(
+  db: OrderDatabase,
+  transactionId: number,
+  today = localDateText()
+) {
+  const snapshot = deleteOrderTransactionCore(db, transactionId);
+  return getOrder(db, snapshot.order.id, today);
+}
+
+function orderPreviewFields(order: typeof ordersTable.$inferSelect): ExcelOrderPreviewFields {
+  return {
+    customerName: order.customerName,
+    orderDate: order.orderDate,
+    totalBoxes: order.totalBoxes,
+    totalAmountFen: order.totalAmountFen,
+  };
+}
+
+function samePreviewFields(left: ExcelOrderPreviewFields, right: ExcelOrderPreviewFields) {
+  return (
+    left.customerName === right.customerName &&
+    left.orderDate === right.orderDate &&
+    left.totalBoxes === right.totalBoxes &&
+    left.totalAmountFen === right.totalAmountFen
+  );
+}
+
+export async function previewOrderExcelSync(
+  db: OrderDatabase,
+  options: PreviewOrderExcelSyncOptions
+): Promise<ExcelResyncPreview> {
+  const current = getOrderSnapshot(db, options.orderId).order;
+  return createResyncPreview({
+    sourcePath: current.excelPath,
+    profile: options.profile ?? PRODUCTION_ORDER_EXCEL_PROFILE,
+    currentOrder: orderPreviewFields(current),
+  });
+}
+
+export async function confirmOrderExcelSync(
+  db: OrderDatabase,
+  options: ConfirmOrderExcelSyncOptions,
+  today = localDateText()
+) {
+  const preview = await previewOrderExcelSync(db, options);
+  if (preview.errors.length > 0) {
+    throw new Error(preview.errors.map((issue) => issue.message).join('; '));
+  }
+  if (!samePreviewFields(preview.old, options.expectedOld)) {
+    throw new Error('Excel sync preview is stale; please preview again');
+  }
+  if (
+    preview.new.customerName === null ||
+    preview.new.orderDate === null ||
+    preview.new.totalBoxes === null ||
+    preview.new.totalAmountFen === null
+  ) {
+    throw new Error('Excel preview is missing required order fields');
+  }
+  if (!preview.hasChanges) {
+    return getOrder(db, options.orderId, today);
+  }
+  updateOrderFromExcelCore(db, {
+    orderId: options.orderId,
+    customerName: preview.new.customerName,
+    orderDate: preview.new.orderDate,
+    totalBoxes: preview.new.totalBoxes,
+    totalAmountFen: preview.new.totalAmountFen,
+  });
+  return getOrder(db, options.orderId, today);
 }
 
 export async function relocateOrderExcelFile(

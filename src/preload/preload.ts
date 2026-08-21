@@ -96,11 +96,16 @@ import {
   ExcelTemplateProfile,
 } from '@shared/excel';
 import type {
+  ConfirmOrderDeliveryRequest,
+  ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderTransactionRequest,
   OrderDetailsView,
   OrderListFilters,
   OrderListResponse,
   OrderSnapshotView,
+  PreviewOrderExcelSyncRequest,
+  RecordOrderTransactionRequest,
   RelocateOrderExcelResponse,
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
@@ -599,6 +604,16 @@ const orderApi = {
     ipcRenderer.invoke(OrderIpcChannel.UpdateNote, payload) as Promise<OrderDetailsView>,
   updateStatus: (payload: UpdateOrderStatusRequest) =>
     ipcRenderer.invoke(OrderIpcChannel.UpdateStatus, payload) as Promise<OrderDetailsView>,
+  confirmDelivery: (payload: ConfirmOrderDeliveryRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.ConfirmDelivery, payload) as Promise<OrderDetailsView>,
+  recordTransaction: (payload: RecordOrderTransactionRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.RecordTransaction, payload) as Promise<OrderDetailsView>,
+  deleteTransaction: (payload: DeleteOrderTransactionRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.DeleteTransaction, payload) as Promise<OrderDetailsView>,
+  previewExcelSync: (payload: PreviewOrderExcelSyncRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.PreviewExcelSync, payload) as Promise<ExcelResyncPreview>,
+  confirmExcelSync: (payload: ConfirmOrderExcelSyncRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.ConfirmExcelSync, payload) as Promise<OrderDetailsView>,
   relocateExcelFile: (orderId: number) =>
     ipcRenderer.invoke(
       OrderIpcChannel.RelocateExcelFile,

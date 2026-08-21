@@ -59,6 +59,19 @@ export interface SetOrderStatusInput {
   deliveryDate?: string | null;
 }
 
+export interface ConfirmOrderDeliveryInput {
+  orderId: number;
+  deliveryDate: string;
+}
+
+export interface UpdateOrderFromExcelInput {
+  orderId: number;
+  customerName: string;
+  orderDate: string;
+  totalBoxes: number;
+  totalAmountFen: number;
+}
+
 export interface UpdateOrderNoteInput {
   orderId: number;
   note: string | null;
@@ -165,9 +178,13 @@ function synchronizeAutomaticStatus(
   const balance = balanceFor(order, transactions);
   let nextStatus = order.status;
 
-  if (balance.dueFen <= 0) {
+  if (order.deliveryDate !== null && balance.dueFen <= 0) {
     nextStatus = 'SETTLED';
-  } else if (order.status === 'SETTLED' && order.deliveryDate !== null) {
+  } else if (
+    order.status === 'SETTLED' &&
+    order.deliveryDate !== null &&
+    balance.dueFen > 0
+  ) {
     nextStatus = 'PENDING_PAYMENT';
   }
 
@@ -327,6 +344,39 @@ export function updateOrderTotalAmount(
   });
 }
 
+export function updateOrderFromExcel(
+  db: OrderDatabase,
+  input: UpdateOrderFromExcelInput
+): OrderSnapshot {
+  if (typeof input.customerName !== 'string' || input.customerName.trim() === '') {
+    throw new Error('customer_name must not be blank');
+  }
+  assertValidLocalDate(input.orderDate, 'order_date');
+  assertNonNegativeInteger(input.totalBoxes, 'total_boxes');
+  assertNonNegativeInteger(input.totalAmountFen, 'total_amount_fen');
+
+  return db.transaction((transaction) => {
+    const executor = asExecutor(transaction);
+    const current = getOrder(executor, input.orderId);
+    const updated = executor
+      .update(ordersTable)
+      .set({
+        customerName: input.customerName.trim(),
+        orderDate: input.orderDate,
+        totalBoxes: input.totalBoxes,
+        totalAmountFen: input.totalAmountFen,
+        updatedAt: new Date(),
+      })
+      .where(eq(ordersTable.id, current.id))
+      .returning()
+      .get();
+    if (!updated) {
+      throw new Error(`Order ${current.id} not found`);
+    }
+    return synchronizeAutomaticStatus(executor, updated);
+  });
+}
+
 export function updateOrderNote(
   db: OrderDatabase,
   input: UpdateOrderNoteInput
@@ -410,6 +460,9 @@ export function setOrderStatus(
   if (!isOrderStatus(input.status)) {
     throw new Error('Invalid order status');
   }
+  if (input.status === 'SETTLED') {
+    throw new Error('SETTLED is determined automatically');
+  }
 
   return db.transaction((transaction) => {
     const executor = asExecutor(transaction);
@@ -430,10 +483,6 @@ export function setOrderStatus(
         throw new Error('An order with no due amount must be SETTLED');
       }
     }
-    if (input.status === 'SETTLED' && balance.dueFen > 0) {
-      throw new Error('An order with a due amount cannot be SETTLED');
-    }
-
     const needsUpdate =
       current.status !== input.status || current.deliveryDate !== deliveryDate;
     if (!needsUpdate) {
@@ -455,6 +504,44 @@ export function setOrderStatus(
     }
     writeStatusHistory(executor, current.id, current.status, input.status);
     return snapshotFor(executor, updated, transactions);
+  });
+}
+
+export function confirmOrderDelivery(
+  db: OrderDatabase,
+  input: ConfirmOrderDeliveryInput
+): OrderSnapshot {
+  assertValidLocalDate(input.deliveryDate, 'delivery_date');
+
+  return db.transaction((transaction) => {
+    const executor = asExecutor(transaction);
+    const current = getOrder(executor, input.orderId);
+    if (current.status === 'SETTLED') {
+      throw new Error('SETTLED orders cannot be manually moved to PENDING_PAYMENT');
+    }
+
+    const needsUpdate =
+      current.status !== 'PENDING_PAYMENT' ||
+      current.deliveryDate !== input.deliveryDate;
+    if (!needsUpdate) {
+      return synchronizeAutomaticStatus(executor, current);
+    }
+
+    const updated = executor
+      .update(ordersTable)
+      .set({
+        status: 'PENDING_PAYMENT',
+        deliveryDate: input.deliveryDate,
+        updatedAt: new Date(),
+      })
+      .where(eq(ordersTable.id, current.id))
+      .returning()
+      .get();
+    if (!updated) {
+      throw new Error(`Order ${current.id} not found`);
+    }
+    writeStatusHistory(executor, current.id, current.status, 'PENDING_PAYMENT');
+    return synchronizeAutomaticStatus(executor, updated);
   });
 }
 

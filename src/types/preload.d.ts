@@ -81,11 +81,16 @@ import type {
   ExcelRelocationResult,
 } from '@shared/excel';
 import type {
+  ConfirmOrderDeliveryRequest,
+  ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderTransactionRequest,
   OrderDetailsView,
   OrderListFilters,
   OrderListResponse,
   OrderSnapshotView,
+  PreviewOrderExcelSyncRequest,
+  RecordOrderTransactionRequest,
   RelocateOrderExcelResponse,
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
@@ -249,6 +254,11 @@ declare global {
       ): Promise<OrderSnapshotView>;
       updateNote(payload: UpdateOrderNoteRequest): Promise<OrderDetailsView>;
       updateStatus(payload: UpdateOrderStatusRequest): Promise<OrderDetailsView>;
+      confirmDelivery(payload: ConfirmOrderDeliveryRequest): Promise<OrderDetailsView>;
+      recordTransaction(payload: RecordOrderTransactionRequest): Promise<OrderDetailsView>;
+      deleteTransaction(payload: DeleteOrderTransactionRequest): Promise<OrderDetailsView>;
+      previewExcelSync(payload: PreviewOrderExcelSyncRequest): Promise<ExcelResyncPreview>;
+      confirmExcelSync(payload: ConfirmOrderExcelSyncRequest): Promise<OrderDetailsView>;
       relocateExcelFile(orderId: number): Promise<RelocateOrderExcelResponse>;
     };
   }

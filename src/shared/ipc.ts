@@ -134,6 +134,11 @@ export enum OrderIpcChannel {
   CreateFromPreview = 'order:create-from-preview',
   UpdateNote = 'order:update-note',
   UpdateStatus = 'order:update-status',
+  ConfirmDelivery = 'order:confirm-delivery',
+  RecordTransaction = 'order:record-transaction',
+  DeleteTransaction = 'order:delete-transaction',
+  PreviewExcelSync = 'order:preview-excel-sync',
+  ConfirmExcelSync = 'order:confirm-excel-sync',
   RelocateExcelFile = 'order:relocate-excel-file',
 }
 

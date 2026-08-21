@@ -1,4 +1,4 @@
-import type { ExcelOrderPreview } from './excel.ts';
+import type { ExcelOrderPreview, ExcelOrderPreviewFields, ExcelTemplateProfile } from './excel.ts';
 
 export const ORDER_STATUS_VALUES = [
   'PENDING_CONFIRMATION',
@@ -9,6 +9,10 @@ export const ORDER_STATUS_VALUES = [
 ] as const;
 
 export type OrderStatus = (typeof ORDER_STATUS_VALUES)[number];
+
+export const ORDER_DEBT_DAYS_VALUES = [7, 15, 30, 60] as const;
+
+export type OrderDebtDaysFilter = (typeof ORDER_DEBT_DAYS_VALUES)[number];
 
 export const ORDER_TRANSACTION_TYPE_VALUES = ['PAYMENT', 'DEDUCTION'] as const;
 
@@ -26,6 +30,7 @@ export interface OrderListFilters {
   status?: OrderStatus;
   search?: string;
   today?: string;
+  debtDaysMin?: OrderDebtDaysFilter;
 }
 
 export interface OrderDateDisplayInput {
@@ -122,6 +127,33 @@ export interface UpdateOrderStatusRequest {
   orderId: number;
   status: OrderStatus;
   deliveryDate?: string | null;
+}
+
+export interface ConfirmOrderDeliveryRequest {
+  orderId: number;
+  deliveryDate: string;
+}
+
+export interface RecordOrderTransactionRequest {
+  orderId: number;
+  type: OrderTransactionType;
+  amountFen: number;
+  note?: string | null;
+}
+
+export interface DeleteOrderTransactionRequest {
+  transactionId: number;
+}
+
+export interface PreviewOrderExcelSyncRequest {
+  orderId: number;
+  profile?: ExcelTemplateProfile;
+}
+
+export interface ConfirmOrderExcelSyncRequest {
+  orderId: number;
+  expectedOld: ExcelOrderPreviewFields;
+  profile?: ExcelTemplateProfile;
 }
 
 export type RelocateOrderExcelResponse =
@@ -251,6 +283,22 @@ export function formatFenCurrency(amountFen: number) {
   const yuan = Math.floor(amountFen / 100);
   const fen = amountFen % 100;
   return `¥${yuan.toLocaleString('en-US')}.${fen.toString().padStart(2, '0')}`;
+}
+
+export function parseYuanAmountFen(value: string) {
+  if (typeof value !== 'string') {
+    throw new Error('金额必须是数字');
+  }
+  const text = value.trim().replace(/^[￥¥]\s*/, '').replace(/,/g, '');
+  if (!/^(?:0|\d+)(?:\.\d{1,2})?$/.test(text)) {
+    throw new Error('金额必须是非负数字，最多两位小数');
+  }
+  const [yuanText, fenText = ''] = text.split('.');
+  const amountFen = BigInt(yuanText) * 100n + BigInt(fenText.padEnd(2, '0') || '0');
+  if (amountFen > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('金额过大');
+  }
+  return Number(amountFen);
 }
 
 export function formatOrderDateDisplay(

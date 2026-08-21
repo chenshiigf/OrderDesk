@@ -139,7 +139,7 @@ test('记录收款和扣款后返回正确余额', () => {
 test('收款或扣款结清时自动设置 SETTLED', () => {
   const { db, sqlite } = openTestDatabase();
   try {
-    const deductionOrder = createOrder(db, orderInput());
+    const deductionOrder = createOrder(db, orderInput({ deliveryDate: '2026-08-10' }));
     const settledByDeduction = recordOrderTransaction(db, {
       orderId: deductionOrder.order.id,
       type: 'DEDUCTION',
@@ -147,7 +147,7 @@ test('收款或扣款结清时自动设置 SETTLED', () => {
     });
     assert.equal(settledByDeduction.order.status, 'SETTLED');
 
-    const paymentOrder = createOrder(db, orderInput());
+    const paymentOrder = createOrder(db, orderInput({ deliveryDate: '2026-08-10' }));
     const settledByPayment = recordOrderTransaction(db, {
       orderId: paymentOrder.order.id,
       type: 'PAYMENT',
