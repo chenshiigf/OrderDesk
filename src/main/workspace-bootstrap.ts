@@ -105,7 +105,7 @@ export function createWorkspaceBootstrap(
   }
 
   function validatePath(filePath: string) {
-    return validator.validate(filePath) !== null;
+    return path.isAbsolute(filePath) && validator.validate(filePath) !== null;
   }
 
   function candidates() {
