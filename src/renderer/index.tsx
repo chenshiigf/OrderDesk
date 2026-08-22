@@ -8,6 +8,7 @@ import theme from './theme/theme';
 import './index.css';
 import { CompanyProvider } from './providers/company';
 import { NotificationProvider } from './providers/notification';
+import { WorkspaceProvider } from './providers/workspace';
 
 const root = createRoot(document.getElementById('root'));
 
@@ -16,11 +17,13 @@ root.render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <HashRouter>
-        <NotificationProvider>
-          <CompanyProvider>
-            <App />
-          </CompanyProvider>
-        </NotificationProvider>
+        <WorkspaceProvider>
+          <NotificationProvider>
+            <CompanyProvider>
+              <App />
+            </CompanyProvider>
+          </NotificationProvider>
+        </WorkspaceProvider>
       </HashRouter>
     </ThemeProvider>
   </React.StrictMode>

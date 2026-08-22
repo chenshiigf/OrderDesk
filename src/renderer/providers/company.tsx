@@ -1,7 +1,8 @@
 import { Routes } from '@/common/routes';
 import { Company } from '@shared/company';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useWorkspace } from './workspace';
 
 interface CompanyState {
   company: Company | null;
@@ -13,6 +14,7 @@ const CompanyContext = createContext<CompanyState | null>(null);
 
 export function CompanyProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
+  const { startup } = useWorkspace();
   const [company, setCompany] = useState<Company | null>(null);
 
   const getCompany = async (): Promise<Company | null> => {
@@ -38,6 +40,14 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
     setCompany(null);
     navigate(Routes.SelectCompany);
   };
+
+  useEffect(() => {
+    if (startup.status === 'ready') {
+      void getCompany();
+    } else {
+      setCompany(null);
+    }
+  }, [startup.status]);
 
   const value = useMemo(
     () => ({

@@ -4,21 +4,21 @@ import { Outlet, useNavigate } from 'react-router';
 
 import Header from '@/components/navigation/header';
 import Sidebar from '@/components/navigation/sidebar';
-import { useCompany } from '@/providers/company';
 import { Routes } from '@/common/routes';
+import { useWorkspace } from '@/providers/workspace';
 
 export default function MainLayout() {
   const navigate = useNavigate();
 
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const { company } = useCompany();
+  const { startup } = useWorkspace();
 
   useEffect(() => {
-    if (!company) {
+    if (startup.status !== 'ready') {
       navigate(Routes.SelectCompany);
     }
-  }, [company]);
+  }, [startup.status, navigate]);
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
