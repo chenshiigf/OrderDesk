@@ -207,6 +207,10 @@ export function createWorkspaceBootstrap(
     }
     if (exists) {
       await ensureTakeoverBackup(filePath);
+    } else if (source === 'new') {
+      // A fresh install may not have the OrderDesk directory yet. Creating
+      // only this new-database parent never moves or mutates an existing DB.
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
     }
     openDatabase(filePath, { create: !exists });
     markOpened(filePath);

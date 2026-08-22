@@ -99,6 +99,9 @@ export function openWorkspaceDatabase(
   if (!path.isAbsolute(filePath)) {
     throw new Error('Database path must be absolute.');
   }
+  if (options.create) {
+    fs.ensureDirSync(path.dirname(filePath));
+  }
   closeActiveDb();
   const db = openDatabase(filePath, { fileMustExist: !options.create });
   activeDb = db;

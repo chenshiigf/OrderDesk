@@ -72,7 +72,7 @@ test('existing database takeover backup is completed before migration/open', asy
 
 test('new install opens the default database through the injected formal migration hook', async () => {
   const directory = makeDirectory();
-  const newPath = path.join(directory, 'OrderDesk.quanto.db');
+  const newPath = path.join(directory, '订单工作台', 'OrderDesk.quanto.db');
   const calls = [];
   const bootstrap = createWorkspaceBootstrap({
     documentsDirectory: directory,
@@ -89,6 +89,7 @@ test('new install opens the default database through the injected formal migrati
 
   const result = await bootstrap.initialize();
   assert.equal(result.status, 'ready');
+  assert.equal(fs.existsSync(path.dirname(newPath)), true);
   assert.deepEqual(calls, [{ filePath: newPath, options: { create: true } }]);
 });
 
