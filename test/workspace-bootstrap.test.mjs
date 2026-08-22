@@ -4,9 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 import { createWorkspaceBootstrap } from '../src/main/workspace-bootstrap.ts';
 import { databaseId } from '../src/main/workspace-resolver.ts';
+import { companiesTable } from '../src/db/schema/companies.ts';
 
 function makeDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'orderdesk-bootstrap-'));
@@ -81,11 +84,55 @@ test('new install opens the default database through the injected formal migrati
     createBackup: async () => {
       throw new Error('new databases do not need takeover backup');
     },
+    logger: { error() {}, warn() {} },
   });
 
   const result = await bootstrap.initialize();
   assert.equal(result.status, 'ready');
   assert.deepEqual(calls, [{ filePath: newPath, options: { create: true } }]);
+});
+
+test('new install uses formal migrations and creates a hidden compatibility Company row', async () => {
+  const directory = makeDirectory();
+  const newPath = path.join(directory, 'OrderDesk.quanto.db');
+  let sqlite;
+  const bootstrap = createWorkspaceBootstrap({
+    documentsDirectory: directory,
+    statePath: path.join(directory, 'workspace.json'),
+    databaseDirectories: [directory],
+    newDatabasePath: newPath,
+    validator: makeValidator(new Set()),
+    openDatabase: (filePath, options) => {
+      sqlite = new Database(filePath, { fileMustExist: !options.create });
+      sqlite.pragma('foreign_keys = ON');
+      const db = drizzle(sqlite);
+      migrate(db, { migrationsFolder: path.join(process.cwd(), 'drizzle') });
+      db.insert(companiesTable)
+        .values({
+          name: '订单工作台',
+          city: '未设置',
+          pinCode: '000000',
+          state: '未设置',
+          stateCode: '00',
+        })
+        .run();
+    },
+    createBackup: async (sourcePath, backupDirectory, kind) => ({
+      path: sourcePath,
+      databaseId: databaseId(sourcePath),
+      kind,
+    }),
+  });
+
+  const result = await bootstrap.initialize();
+  assert.equal(result.status, 'ready');
+  const tables = sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('orders', 'order_transactions', 'order_status_history') ORDER BY name")
+    .all()
+    .map((row) => row.name);
+  assert.deepEqual(tables, ['order_status_history', 'order_transactions', 'orders']);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM companies').get().count, 1);
+  sqlite.close();
 });
 
 test('multiple valid databases return chooser state and selected path is persisted', async () => {
