@@ -1,7 +1,11 @@
 import { app, BrowserWindow, Menu } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
-import { closeActiveDb, registerCompanyHandlers } from './company-manager';
+import {
+  closeActiveDb,
+  openWorkspaceDatabase,
+  registerCompanyHandlers,
+} from './company-manager';
 import { registerCustomerHandlers } from './customer';
 import { registerInvoiceSeriesHandlers } from './invoice-series';
 import { registerTaxTemplateHandlers } from './tax-template';
@@ -14,6 +18,14 @@ import { registerInvoiceFormatHandlers } from './invoice-format';
 import { registerReportHandlers } from './report';
 import { registerExcelHandlers } from './excel-ipc';
 import { registerOrderHandlers } from './order-ipc';
+import {
+  createWorkspaceBootstrap,
+  getDefaultWorkspacePaths,
+} from './workspace-bootstrap';
+import {
+  configureWorkspaceRuntime,
+  registerWorkspaceHandlers,
+} from './workspace-ipc';
 import { updateElectronApp } from 'update-electron-app';
 
 if (!started && !process.argv.includes('--squirrel-firstrun')) {
@@ -71,7 +83,7 @@ const createWindow = () => {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.on('ready', () => {
+app.on('ready', async () => {
   if (app.isPackaged) {
     if (process.platform === 'darwin') {
       // macOS requires at least one menu item (usually the App Name)
@@ -98,6 +110,24 @@ app.on('ready', () => {
       Menu.setApplicationMenu(null);
     }
   }
+  let documentsDirectory: string;
+  try {
+    documentsDirectory = app.getPath('documents');
+  } catch {
+    documentsDirectory = app.getPath('userData');
+  }
+  const workspacePaths = getDefaultWorkspacePaths(documentsDirectory);
+  const workspaceBootstrap = createWorkspaceBootstrap({
+    documentsDirectory,
+    openDatabase: openWorkspaceDatabase,
+    logger: console,
+  });
+  configureWorkspaceRuntime({
+    bootstrap: workspaceBootstrap,
+    documentsDirectory,
+    backupDirectory: workspacePaths.backupDirectory,
+  });
+  await workspaceBootstrap.initialize();
   createWindow();
 });
 
@@ -139,3 +169,4 @@ registerInvoiceFormatHandlers();
 registerReportHandlers();
 registerExcelHandlers();
 registerOrderHandlers();
+registerWorkspaceHandlers();

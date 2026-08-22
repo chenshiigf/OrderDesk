@@ -142,6 +142,15 @@ export enum OrderIpcChannel {
   RelocateExcelFile = 'order:relocate-excel-file',
 }
 
+export enum WorkspaceIpcChannel {
+  GetStartupState = 'workspace:get-startup-state',
+  SelectDatabase = 'workspace:select-database',
+  ChooseDatabase = 'workspace:choose-database',
+  GetInfo = 'workspace:get-info',
+  ManualBackup = 'workspace:manual-backup',
+  OpenBackupFolder = 'workspace:open-backup-folder',
+}
+
 export function formatIpcError(error: unknown) {
   if (error instanceof Error) {
     return error.message;

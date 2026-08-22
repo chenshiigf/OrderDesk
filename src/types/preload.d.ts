@@ -95,6 +95,7 @@ import type {
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
 } from '@shared/order';
+import type { WorkspaceStartupState } from '@shared/workspace';
 
 declare global {
   interface Window {
@@ -260,6 +261,25 @@ declare global {
       previewExcelSync(payload: PreviewOrderExcelSyncRequest): Promise<ExcelResyncPreview>;
       confirmExcelSync(payload: ConfirmOrderExcelSyncRequest): Promise<OrderDetailsView>;
       relocateExcelFile(orderId: number): Promise<RelocateOrderExcelResponse>;
+    };
+    workspaceApi?: {
+      getStartupState(): Promise<WorkspaceStartupState>;
+      selectDatabase(filePath: string): Promise<WorkspaceStartupState>;
+      chooseDatabase(): Promise<{
+        cancelled: boolean;
+        state: WorkspaceStartupState;
+      }>;
+      getInfo(): Promise<{
+        state: WorkspaceStartupState;
+        documentsDirectory: string;
+        backupDirectory: string;
+      }>;
+      manualBackup(): Promise<{
+        path: string;
+        databaseId: string;
+        kind: 'manual';
+      }>;
+      openBackupFolder(): Promise<{ opened: true; path: string }>;
     };
   }
 }

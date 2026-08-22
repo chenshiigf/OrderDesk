@@ -61,7 +61,11 @@ import {
   ReportIpcChannel,
   ExcelIpcChannel,
   OrderIpcChannel,
+  WorkspaceIpcChannel,
 } from '@shared/ipc';
+import type {
+  WorkspaceStartupState,
+} from '@shared/workspace';
 import {
   InvoiceReportParams,
   InvoiceReportResponse,
@@ -621,6 +625,40 @@ const orderApi = {
     ) as Promise<RelocateOrderExcelResponse>,
 };
 
+const workspaceApi = {
+  getStartupState: () =>
+    ipcRenderer.invoke(
+      WorkspaceIpcChannel.GetStartupState
+    ) as Promise<WorkspaceStartupState>,
+  selectDatabase: (filePath: string) =>
+    ipcRenderer.invoke(
+      WorkspaceIpcChannel.SelectDatabase,
+      filePath
+    ) as Promise<WorkspaceStartupState>,
+  chooseDatabase: () =>
+    ipcRenderer.invoke(WorkspaceIpcChannel.ChooseDatabase) as Promise<{
+      cancelled: boolean;
+      state: WorkspaceStartupState;
+    }>,
+  getInfo: () =>
+    ipcRenderer.invoke(WorkspaceIpcChannel.GetInfo) as Promise<{
+      state: WorkspaceStartupState;
+      documentsDirectory: string;
+      backupDirectory: string;
+    }>,
+  manualBackup: () =>
+    ipcRenderer.invoke(WorkspaceIpcChannel.ManualBackup) as Promise<{
+      path: string;
+      databaseId: string;
+      kind: 'manual';
+    }>,
+  openBackupFolder: () =>
+    ipcRenderer.invoke(WorkspaceIpcChannel.OpenBackupFolder) as Promise<{
+      opened: true;
+      path: string;
+    }>,
+};
+
 contextBridge.exposeInMainWorld('companyApi', companyApi);
 contextBridge.exposeInMainWorld('customerApi', customerApi);
 contextBridge.exposeInMainWorld('invoiceSeriesApi', invoiceSeriesApi);
@@ -634,3 +672,4 @@ contextBridge.exposeInMainWorld('invoiceFormatApi', invoiceFormatApi);
 contextBridge.exposeInMainWorld('reportApi', reportApi);
 contextBridge.exposeInMainWorld('excelApi', excelApi);
 contextBridge.exposeInMainWorld('orderApi', orderApi);
+contextBridge.exposeInMainWorld('workspaceApi', workspaceApi);
