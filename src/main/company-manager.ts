@@ -20,9 +20,11 @@ import { seedDiscountTemplates } from './discount-template';
 import { seedInvoiceSeries } from './invoice-series';
 import { seedPaymentMethods } from './payment-method';
 
-let activeDb: BetterSQLite3Database<Record<string, never>> & {
-  $client: Database.Database;
-};
+let activeDb:
+  | (BetterSQLite3Database<Record<string, never>> & {
+      $client: Database.Database;
+    })
+  | null;
 
 function getDataDirectory() {
   let root: string;
@@ -52,6 +54,65 @@ function openDatabase(filePath: string, options?: { fileMustExist?: boolean }) {
     return db;
   } catch {
     throw new Error('Failed to load database file');
+  }
+}
+
+const COMPATIBILITY_COMPANY: typeof companiesTable.$inferInsert = {
+  name: '订单工作台',
+  profession: null,
+  pan: null,
+  gstin: null,
+  addressLine1: null,
+  addressLine2: null,
+  city: '未设置',
+  pinCode: '000000',
+  state: '未设置',
+  stateCode: '00',
+  phone: null,
+  email: null,
+};
+
+/**
+ * The old schema requires one company row. Keep it as an internal
+ * compatibility record so the OrderDesk startup path can use the existing
+ * database lifecycle without exposing company/tax concepts in the UI.
+ */
+export function ensureCompatibilityCompany() {
+  const db = getActiveDb();
+  const existing = db.select().from(companiesTable).limit(1).get();
+  if (existing) {
+    return existing;
+  }
+  return db.insert(companiesTable).values(COMPATIBILITY_COMPANY).returning().get();
+}
+
+/**
+ * Open a database for the OrderDesk startup resolver. Migration remains the
+ * existing formal Drizzle migration, and all legacy seeders stay available to
+ * old modules. Callers must perform any required takeover backup before this
+ * function for an existing database.
+ */
+export function openWorkspaceDatabase(
+  filePath: string,
+  options: { create?: boolean } = {}
+) {
+  if (!path.isAbsolute(filePath)) {
+    throw new Error('Database path must be absolute.');
+  }
+  closeActiveDb();
+  const db = openDatabase(filePath, { fileMustExist: !options.create });
+  activeDb = db;
+  try {
+    ensureCompatibilityCompany();
+    // Keep the existing database lifecycle intact for legacy services.
+    seedTaxTemplates();
+    seedDiscountTemplates();
+    seedInvoiceSeries();
+    seedPaymentMethods();
+    return getCompanyDetails();
+  } catch (error) {
+    closeActiveDb();
+    throw error;
   }
 }
 
