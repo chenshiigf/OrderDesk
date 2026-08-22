@@ -14,6 +14,9 @@ import { MakerDMG } from '@electron-forge/maker-dmg';
 const config: ForgeConfig = {
   packagerConfig: {
     name: appConfig.build.executableName,
+    ...(process.env.ORDERDESK_ELECTRON_ZIP_DIR
+      ? { electronZipDir: process.env.ORDERDESK_ELECTRON_ZIP_DIR }
+      : {}),
     asar: true,
     appCategoryType: appConfig.build.macCategory,
     icon: path.resolve(__dirname, 'assets/icon'),
