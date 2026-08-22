@@ -38,6 +38,9 @@ const createWindow = () => {
     minWidth: 1024,
     minHeight: 720,
     show: false,
+    ...(process.platform === 'win32'
+      ? { icon: path.resolve(__dirname, '../../assets/icon.ico') }
+      : {}),
     webPreferences: {
       devTools: !app.isPackaged,
       contextIsolation: true,
