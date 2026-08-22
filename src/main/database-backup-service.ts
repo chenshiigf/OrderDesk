@@ -59,18 +59,27 @@ function nextAvailablePath(filePath: string) {
   return candidate;
 }
 
-function assertValidBackup(filePath: string) {
+export function isValidSqliteBackup(filePath: string) {
   let sqlite: Database.Database | undefined;
   try {
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      return false;
+    }
     sqlite = new Database(filePath, { readonly: true, fileMustExist: true });
     const integrity = sqlite
       .pragma('integrity_check', { simple: true })
       .toString();
-    if (integrity.toLowerCase() !== 'ok') {
-      throw new Error('Backup integrity check failed.');
-    }
+    return integrity.toLowerCase() === 'ok';
+  } catch {
+    return false;
   } finally {
     sqlite?.close();
+  }
+}
+
+function assertValidBackup(filePath: string) {
+  if (!isValidSqliteBackup(filePath)) {
+    throw new Error('Backup integrity check failed.');
   }
 }
 
@@ -157,4 +166,3 @@ export function rotateAutomaticBackups(
     fs.rmSync(file.filePath, { force: true });
   }
 }
-
