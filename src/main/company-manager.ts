@@ -41,8 +41,9 @@ function getDataDirectory() {
 }
 
 function openDatabase(filePath: string, options?: { fileMustExist?: boolean }) {
+  let sqliteDb: Database.Database | undefined;
   try {
-    const sqliteDb = new Database(filePath, {
+    sqliteDb = new Database(filePath, {
       fileMustExist: options?.fileMustExist ?? false,
     });
     sqliteDb.pragma('foreign_keys = ON');
@@ -53,6 +54,7 @@ function openDatabase(filePath: string, options?: { fileMustExist?: boolean }) {
 
     return db;
   } catch {
+    sqliteDb?.close();
     throw new Error('Failed to load database file');
   }
 }
