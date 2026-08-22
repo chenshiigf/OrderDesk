@@ -9,7 +9,6 @@
     "test": "node scripts/run-tests.mjs",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "publish": "electron-forge publish",
     "lint": "eslint --ext .ts,.tsx .",
     "release:patch": "[ \"$(git branch --show-current)\" = \"main\" ] && git pull origin main && npm version patch && git push && git push --tags || echo 'Error: Must be on main branch'",
     "release:minor": "[ \"$(git branch --show-current)\" = \"main\" ] && git pull origin main && npm version minor && git push && git push --tags || echo 'Error: Must be on main branch'",
