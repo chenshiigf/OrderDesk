@@ -164,3 +164,37 @@ test('multiple valid databases return chooser state and selected path is persist
   const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   assert.equal(saved.lastOpenedDatabasePath, secondPath);
 });
+
+test('legacy recent-companies path is used as a validated last-opened fallback', async () => {
+  const directory = makeDirectory();
+  const firstPath = path.join(directory, 'legacy-first.quanto.db');
+  const secondPath = path.join(directory, 'legacy-second.quanto.db');
+  createSqlite(firstPath);
+  createSqlite(secondPath);
+  fs.writeFileSync(
+    path.join(directory, 'recent-companies.json'),
+    JSON.stringify([
+      { name: '旧业务数据', filePath: firstPath, lastOpened: '2026-08-22T00:00:00.000Z' },
+      { name: '另一个数据文件', filePath: secondPath, lastOpened: '2026-08-23T00:00:00.000Z' },
+    ])
+  );
+  const opened = [];
+  const validPaths = new Set([firstPath, secondPath]);
+  const bootstrap = createWorkspaceBootstrap({
+    documentsDirectory: directory,
+    statePath: path.join(directory, 'workspace.json'),
+    databaseDirectories: [directory],
+    newDatabasePath: path.join(directory, 'new.quanto.db'),
+    validator: makeValidator(validPaths),
+    createBackup: async (sourcePath, _backupDirectory, kind) => ({
+      path: sourcePath,
+      databaseId: databaseId(sourcePath),
+      kind,
+    }),
+    openDatabase: (filePath) => opened.push(filePath),
+  });
+
+  const result = await bootstrap.initialize();
+  assert.equal(result.status, 'ready');
+  assert.deepEqual(opened, [firstPath]);
+});

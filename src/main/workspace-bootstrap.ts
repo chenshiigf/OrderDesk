@@ -112,6 +112,33 @@ export function createWorkspaceBootstrap(
     return discoverDatabaseCandidates(databaseDirectories, validator);
   }
 
+  function loadLegacyLastOpenedPath() {
+    for (const directory of databaseDirectories) {
+      const recentPath = path.join(directory, 'recent-companies.json');
+      try {
+        if (!fs.existsSync(recentPath)) {
+          continue;
+        }
+        const recent = JSON.parse(fs.readFileSync(recentPath, 'utf8')) as unknown;
+        if (!Array.isArray(recent)) {
+          continue;
+        }
+        const first = recent.find(
+          (entry): entry is { filePath: string } =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            typeof (entry as { filePath?: unknown }).filePath === 'string'
+        );
+        if (first) {
+          return first.filePath;
+        }
+      } catch {
+        // An old recent file is advisory only; discovery still proceeds.
+      }
+    }
+    return null;
+  }
+
   function markOpened(filePath: string) {
     state = cloneState(state);
     state.lastOpenedDatabasePath = filePath;
@@ -192,8 +219,10 @@ export function createWorkspaceBootstrap(
     try {
       state = loadWorkspaceState(statePath);
       const discovered = candidates();
+      const persistedLastOpenedPath =
+        state.lastOpenedDatabasePath ?? loadLegacyLastOpenedPath();
       const resolution = resolveWorkspace(
-        state.lastOpenedDatabasePath,
+        persistedLastOpenedPath,
         discovered,
         validatePath,
         newDatabasePath
