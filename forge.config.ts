@@ -8,13 +8,12 @@ import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import path from 'node:path';
-import { PublisherGithub } from '@electron-forge/publisher-github';
 import { config as appConfig } from './src/shared/config';
 import { MakerDMG } from '@electron-forge/maker-dmg';
 
 const config: ForgeConfig = {
   packagerConfig: {
-    name: appConfig.app.name,
+    name: appConfig.build.executableName,
     asar: true,
     appCategoryType: appConfig.build.macCategory,
     icon: path.resolve(__dirname, 'assets/icon'),
@@ -60,8 +59,7 @@ const config: ForgeConfig = {
       options: {
         // Matches the executableName set in packagerConfig
         bin: appConfig.build.executableName,
-        maintainer: appConfig.github.name,
-        homepage: appConfig.github.repoUrl,
+        maintainer: appConfig.build.author,
       },
     }),
     new MakerDMG({
@@ -116,16 +114,6 @@ const config: ForgeConfig = {
       [FuseV1Options.OnlyLoadAppFromAsar]: true,
     }),
     new AutoUnpackNativesPlugin({}),
-  ],
-  publishers: [
-    new PublisherGithub({
-      repository: {
-        owner: appConfig.github.owner,
-        name: appConfig.github.repo,
-      },
-      prerelease: false,
-      draft: true, // Uploads as a draft so you can check it before going live
-    }),
   ],
 };
 

@@ -26,14 +26,6 @@ import {
   configureWorkspaceRuntime,
   registerWorkspaceHandlers,
 } from './workspace-ipc';
-import { updateElectronApp } from 'update-electron-app';
-
-if (!started && !process.argv.includes('--squirrel-firstrun')) {
-  updateElectronApp({
-    logger: console,
-    notifyUser: true, // This shows the "Update Ready" dialog automatically
-  });
-}
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
