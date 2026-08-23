@@ -652,7 +652,7 @@ export default function OrderWorkbench() {
                       aria-label={`查看${order.customerName}资金流水`}
                       sx={{ minWidth: 0, width: '100%', px: 0, justifyContent: 'flex-end' }}
                     >
-                      {formatFenCurrency(order.paidAmountFen)}
+                      {order.deliveryDate ? formatFenCurrency(order.paidAmountFen) : '—'}
                     </Button>
                   </TableCell>
                   <TableCell align='right' sx={{ width: 92 }}>
@@ -663,11 +663,11 @@ export default function OrderWorkbench() {
                       aria-label={`查看${order.customerName}资金流水`}
                       sx={{ minWidth: 0, width: '100%', px: 0, justifyContent: 'flex-end' }}
                     >
-                      {formatFenCurrency(order.deductionAmountFen)}
+                      {order.deliveryDate ? formatFenCurrency(order.deductionAmountFen) : '—'}
                     </Button>
                   </TableCell>
-                  <TableCell align='right' sx={{ width: 100, color: order.dueAmountFen > 0 ? 'error.main' : 'success.main', fontWeight: 600 }}>
-                    {formatFenCurrency(order.dueAmountFen)}
+                  <TableCell align='right' sx={{ width: 100, color: order.deliveryDate ? (order.dueAmountFen > 0 ? 'error.main' : 'success.main') : 'text.secondary', fontWeight: 600 }}>
+                    {order.deliveryDate ? formatFenCurrency(order.dueAmountFen) : '—'}
                   </TableCell>
                   <TableCell sx={{ width: 76 }}>
                     <Chip
