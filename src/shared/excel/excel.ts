@@ -1,3 +1,5 @@
+import { assertValidLocalDate, parseYuanAmountFen } from '../orders/order.ts';
+
 export type ExcelFileExtension = '.xlsx' | '.xlsm';
 
 export interface ExcelPathInfo {
@@ -56,16 +58,31 @@ export interface ExcelCellRule {
   transform?: ExcelValueTransform;
 }
 
+export interface ExcelHeaderCellRule {
+  header: ExcelHeaderRule;
+  fallbackCell?: string;
+  transform?: ExcelValueTransform;
+}
+
 export interface ExcelRowAnchorRule {
   rowAnchor: {
     column: string;
     labels: string[];
   };
-  valueColumn: string;
+  valueColumn?: string;
+  valueHeader?: ExcelHeaderRule;
   transform?: ExcelValueTransform;
 }
 
-export type ExcelFieldRule = ExcelCellRule | ExcelRowAnchorRule;
+export interface ExcelHeaderRule {
+  labels: string[];
+  blockedLabels?: string[];
+}
+
+export type ExcelFieldRule =
+  | ExcelCellRule
+  | ExcelHeaderCellRule
+  | ExcelRowAnchorRule;
 
 export interface ExcelWorksheetRule {
   name?: string;
@@ -87,6 +104,121 @@ export interface ExcelOrderPreview {
   filename: string;
   warnings: ExcelIssue[];
   errors: ExcelIssue[];
+}
+
+export type ExcelManualCorrectionField = Extract<
+  ExcelOrderField,
+  'customerName' | 'orderDate' | 'totalBoxes' | 'totalAmountFen'
+>;
+
+export function isExcelManualCorrectionField(
+  field: ExcelOrderField | undefined
+): field is ExcelManualCorrectionField {
+  return (
+    field === 'customerName' ||
+    field === 'orderDate' ||
+    field === 'totalBoxes' ||
+    field === 'totalAmountFen'
+  );
+}
+
+const RECOVERABLE_EXCEL_FIELD_ISSUE_CODES: ExcelIssue['code'][] = [
+  'VALIDATION_ERROR',
+  'TEMPLATE_ANCHOR_NOT_FOUND',
+  'TEMPLATE_ANCHOR_AMBIGUOUS',
+];
+
+export function isExcelFieldRecognitionIssue(issue: ExcelIssue) {
+  return Boolean(
+    isExcelManualCorrectionField(issue.field) &&
+      RECOVERABLE_EXCEL_FIELD_ISSUE_CODES.includes(issue.code)
+  );
+}
+
+export interface ExcelImportPreviewValidation {
+  customerName: string;
+  orderDate: string;
+  errors: Partial<Record<ExcelManualCorrectionField, string>>;
+  valid: boolean;
+}
+
+export interface ExcelImportTotalsValidation {
+  totalBoxes: number | null;
+  totalAmountFen: number | null;
+  errors: Partial<Record<'totalBoxes' | 'totalAmountFen', string>>;
+  valid: boolean;
+}
+
+export function validateExcelImportTotals(
+  totalBoxesText: string,
+  totalAmountText: string
+): ExcelImportTotalsValidation {
+  const errors: ExcelImportTotalsValidation['errors'] = {};
+  let totalBoxes: number | null = null;
+  let totalAmountFen: number | null = null;
+  const boxesText = totalBoxesText.trim().replace(/,/g, '');
+  const amountText = totalAmountText.trim();
+
+  if (!boxesText) {
+    errors.totalBoxes = '总箱数不能为空，请填写后再确认导入';
+  } else if (!/^\d+$/.test(boxesText)) {
+    errors.totalBoxes = '总箱数必须是非负整数';
+  } else {
+    const parsedBoxes = Number(boxesText);
+    if (!Number.isSafeInteger(parsedBoxes)) {
+      errors.totalBoxes = '总箱数过大，请填写合法整数';
+    } else {
+      totalBoxes = parsedBoxes;
+    }
+  }
+
+  if (!amountText) {
+    errors.totalAmountFen = '总金额不能为空，请填写后再确认导入';
+  } else {
+    try {
+      totalAmountFen = parseYuanAmountFen(amountText);
+    } catch {
+      errors.totalAmountFen = '总金额格式不正确，请填写合法金额';
+    }
+  }
+
+  return {
+    totalBoxes,
+    totalAmountFen,
+    errors,
+    valid: Object.keys(errors).length === 0,
+  };
+}
+
+export function validateExcelImportPreviewFields(
+  preview: Pick<ExcelOrderPreview, 'customerName' | 'orderDate'>
+): ExcelImportPreviewValidation {
+  const customerName =
+    typeof preview.customerName === 'string' ? preview.customerName.trim() : '';
+  const orderDate =
+    typeof preview.orderDate === 'string' ? preview.orderDate.trim() : '';
+  const errors: Partial<Record<ExcelManualCorrectionField, string>> = {};
+
+  if (!customerName) {
+    errors.customerName = '客户名称不能为空，请填写后再确认导入';
+  }
+
+  if (!orderDate) {
+    errors.orderDate = '下单日期不能为空，请填写后再确认导入';
+  } else {
+    try {
+      assertValidLocalDate(orderDate, 'order_date');
+    } catch {
+      errors.orderDate = '下单日期格式不正确，请填写有效的 YYYY-MM-DD 日期';
+    }
+  }
+
+  return {
+    customerName,
+    orderDate,
+    errors,
+    valid: Object.keys(errors).length === 0,
+  };
 }
 
 export interface ExcelOrderPreviewFields {

@@ -8,6 +8,8 @@ import {
 import type { ExcelFileSystem } from './excel-file-service.ts';
 import type {
   ExcelFieldRule,
+  ExcelHeaderCellRule,
+  ExcelHeaderRule,
   ExcelIssue,
   ExcelOrderField,
   ExcelOrderPreview,
@@ -15,6 +17,7 @@ import type {
   ExcelTemplateProfile,
   ExcelValueTransform,
 } from '../../shared/excel/excel.ts';
+import { isExcelFieldRecognitionIssue } from '../../shared/excel/excel.ts';
 
 interface WorkbookCell {
   value: unknown;
@@ -25,6 +28,8 @@ interface WorksheetLike {
   getCell(address: string): WorkbookCell;
   rowCount?: number;
   actualRowCount?: number;
+  columnCount?: number;
+  actualColumnCount?: number;
 }
 
 interface WorkbookLike {
@@ -114,19 +119,60 @@ function isCellRule(rule: ExcelFieldRule): rule is { cell: string; transform?: E
   return 'cell' in rule;
 }
 
-function normalizeAnchorLabel(value: unknown) {
-  return typeof value === 'string'
-    ? value.trim().replace(/[：:]\s*$/, '')
-    : '';
+function isHeaderCellRule(rule: ExcelFieldRule): rule is ExcelHeaderCellRule {
+  return 'header' in rule;
 }
 
-function readRowAnchorValue(
+function normalizeHeaderText(value: unknown) {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return '';
+  }
+  return String(value)
+    .normalize('NFKC')
+    .replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]|【[^】]*】/g, '')
+    .replace(/\s+/g, '')
+    .replace(/[：:，,。；;、|/\\_—–\-·.!！?？]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeAnchorLabel(value: unknown) {
+  return normalizeHeaderText(value);
+}
+
+function columnNameFromNumber(columnNumber: number) {
+  let value = columnNumber;
+  let name = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    value = Math.floor((value - 1) / 26);
+  }
+  return name;
+}
+
+function worksheetColumnCount(worksheet: WorksheetLike) {
+  const reported = Math.max(
+    worksheet.actualColumnCount ?? 0,
+    worksheet.columnCount ?? 0
+  );
+  return reported > 0 ? Math.min(reported, 256) : 100;
+}
+
+function worksheetRowCount(worksheet: WorksheetLike) {
+  const reported = Math.max(
+    worksheet.actualRowCount ?? 0,
+    worksheet.rowCount ?? 0
+  );
+  return reported > 0 ? Math.min(reported, 10_000) : 1_000;
+}
+
+function findRowAnchor(
   worksheet: WorksheetLike,
   rule: ExcelRowAnchorRule,
   field: ExcelOrderField
 ) {
   assertColumnReference(rule.rowAnchor.column, field);
-  assertColumnReference(rule.valueColumn, field);
   const labels = new Set(rule.rowAnchor.labels.map(normalizeAnchorLabel));
   const maxRow = Math.max(worksheet.actualRowCount ?? 0, worksheet.rowCount ?? 0);
   const matches: number[] = [];
@@ -152,7 +198,372 @@ function readRowAnchorValue(
       field
     );
   }
-  return unwrapCellValue(worksheet.getCell(`${rule.valueColumn}${matches[0]}`).value);
+  return matches[0];
+}
+
+function parseHeaderColumnValue(field: ExcelOrderField, value: unknown) {
+  if (field === 'totalBoxes') {
+    parseTotalBoxes(value);
+  } else if (field === 'totalAmountFen') {
+    parseAmountFen(value);
+  }
+}
+
+interface HeaderColumnCandidate {
+  column: string;
+  headerRow: number;
+  aliasRank: number;
+  contentScore: number;
+  value: unknown;
+}
+
+interface HeaderColumnSearchResult {
+  candidates: HeaderColumnCandidate[];
+  hasHeaderMatch: boolean;
+}
+
+function findHeaderColumnCandidates(
+  worksheet: WorksheetLike,
+  rule: ExcelHeaderRule,
+  field: ExcelOrderField,
+  anchorRow: number
+): HeaderColumnSearchResult {
+  const labels = rule.labels.map(normalizeHeaderText).filter(Boolean);
+  if (labels.length === 0) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `No usable header labels were configured for ${field}`,
+      field
+    );
+  }
+
+  const candidates: HeaderColumnCandidate[] = [];
+  let hasHeaderMatch = false;
+  const maxColumn = worksheetColumnCount(worksheet);
+  for (let row = 1; row < anchorRow; row += 1) {
+    for (let columnNumber = 1; columnNumber <= maxColumn; columnNumber += 1) {
+      const column = columnNameFromNumber(columnNumber);
+      const header = normalizeHeaderText(
+        unwrapCellValue(worksheet.getCell(`${column}${row}`).value)
+      );
+      const aliasRank = labels.indexOf(header);
+      if (aliasRank < 0) {
+        continue;
+      }
+      hasHeaderMatch = true;
+
+      const value = unwrapCellValue(
+        worksheet.getCell(`${column}${anchorRow}`).value
+      );
+      try {
+        parseHeaderColumnValue(field, value);
+      } catch {
+        continue;
+      }
+
+      let validValues = 0;
+      let invalidValues = 0;
+      for (let dataRow = row + 1; dataRow < anchorRow; dataRow += 1) {
+        const dataValue = unwrapCellValue(
+          worksheet.getCell(`${column}${dataRow}`).value
+        );
+        if (
+          dataValue === null ||
+          dataValue === undefined ||
+          (typeof dataValue === 'string' && dataValue.trim() === '')
+        ) {
+          continue;
+        }
+        try {
+          parseHeaderColumnValue(field, dataValue);
+          validValues += 1;
+        } catch {
+          invalidValues += 1;
+        }
+      }
+
+      candidates.push({
+        column,
+        headerRow: row,
+        aliasRank,
+        contentScore: validValues * 2 - invalidValues,
+        value,
+      });
+    }
+  }
+
+  return {
+    candidates: candidates.sort(
+      (left, right) =>
+        left.aliasRank - right.aliasRank ||
+        right.contentScore - left.contentScore ||
+        left.headerRow - right.headerRow ||
+        left.column.localeCompare(right.column)
+    ),
+    hasHeaderMatch,
+  };
+}
+
+function hasBlockedHeaderInColumn(
+  worksheet: WorksheetLike,
+  rule: ExcelHeaderRule,
+  column: string,
+  beforeRow: number
+) {
+  const blockedLabels = new Set(
+    (rule.blockedLabels ?? []).map(normalizeHeaderText).filter(Boolean)
+  );
+  if (blockedLabels.size === 0) return false;
+  for (let row = 1; row < beforeRow; row += 1) {
+    const value = normalizeHeaderText(
+      unwrapCellValue(worksheet.getCell(`${column}${row}`).value)
+    );
+    if (blockedLabels.has(value)) return true;
+  }
+  return false;
+}
+
+function fallbackColumnHasOnlyExpectedContent(
+  worksheet: WorksheetLike,
+  column: string,
+  anchorRow: number,
+  field: ExcelOrderField
+) {
+  for (let row = 1; row < anchorRow; row += 1) {
+    const value = unwrapCellValue(
+      worksheet.getCell(`${column}${row}`).value
+    );
+    if (
+      value === null ||
+      value === undefined ||
+      (typeof value === 'string' && value.trim() === '')
+    ) {
+      continue;
+    }
+    try {
+      parseHeaderColumnValue(field, value);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface HeaderCellCandidate {
+  headerRow: number;
+  headerColumn: string;
+  valueAddress: string;
+  aliasRank: number;
+  orientationRank: number;
+  value: unknown;
+}
+
+function findHeaderCellCandidates(
+  worksheet: WorksheetLike,
+  rule: ExcelHeaderRule,
+  field: ExcelOrderField
+) {
+  const labels = rule.labels.map(normalizeHeaderText).filter(Boolean);
+  if (labels.length === 0) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `No usable header labels were configured for ${field}`,
+      field
+    );
+  }
+
+  const candidates: HeaderCellCandidate[] = [];
+  let hasHeaderMatch = false;
+  const maxRow = worksheetRowCount(worksheet);
+  const maxColumn = worksheetColumnCount(worksheet);
+  for (let row = 1; row <= maxRow; row += 1) {
+    for (let columnNumber = 1; columnNumber <= maxColumn; columnNumber += 1) {
+      const column = columnNameFromNumber(columnNumber);
+      const header = normalizeHeaderText(
+        unwrapCellValue(worksheet.getCell(`${column}${row}`).value)
+      );
+      const aliasRank = labels.indexOf(header);
+      if (aliasRank < 0) continue;
+      hasHeaderMatch = true;
+
+      const adjacentCells = [
+        {
+          address: `${columnNameFromNumber(columnNumber + 1)}${row}`,
+          orientationRank: 0,
+        },
+        {
+          address: `${column}${row + 1}`,
+          orientationRank: 1,
+        },
+      ];
+      for (const adjacent of adjacentCells) {
+        if (columnNumber === maxColumn && adjacent.orientationRank === 0) continue;
+        if (row === maxRow && adjacent.orientationRank === 1) continue;
+        const value = unwrapCellValue(worksheet.getCell(adjacent.address).value);
+        try {
+          if (field === 'customerName') {
+            parseCustomerName(value);
+          } else if (field === 'orderDate') {
+            parseOrderDateValue(value);
+          }
+        } catch {
+          continue;
+        }
+        candidates.push({
+          headerRow: row,
+          headerColumn: column,
+          valueAddress: adjacent.address,
+          aliasRank,
+          orientationRank: adjacent.orientationRank,
+          value,
+        });
+      }
+    }
+  }
+
+  return {
+    candidates: candidates.sort(
+      (left, right) =>
+        left.aliasRank - right.aliasRank ||
+        left.orientationRank - right.orientationRank ||
+        left.headerRow - right.headerRow ||
+        left.headerColumn.localeCompare(right.headerColumn)
+    ),
+    hasHeaderMatch,
+  };
+}
+
+function readHeaderCellValue(
+  worksheet: WorksheetLike,
+  rule: ExcelHeaderCellRule,
+  field: ExcelOrderField
+) {
+  const search = findHeaderCellCandidates(worksheet, rule.header, field);
+  const bestOrientationRank = search.candidates.length > 0
+    ? search.candidates[0].orientationRank
+    : null;
+  const bestCandidates = bestOrientationRank === null
+    ? []
+    : search.candidates.filter(
+      (candidate) => candidate.orientationRank === bestOrientationRank
+    );
+  if (bestCandidates.length > 1) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_AMBIGUOUS',
+      `Header for ${field} matches multiple value cells: ${bestCandidates
+        .map((candidate) => candidate.valueAddress)
+        .join(', ')}`,
+      field
+    );
+  }
+  if (bestCandidates.length === 1) {
+    return bestCandidates[0].value;
+  }
+  if (search.hasHeaderMatch) {
+    throw errorIssue(
+      'VALIDATION_ERROR',
+      `Header for ${field} was found, but its adjacent value is invalid`,
+      field
+    );
+  }
+  if (!rule.fallbackCell) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `Configured header was not found for ${field}`,
+      field
+    );
+  }
+  assertCellReference(rule.fallbackCell, field);
+  return unwrapCellValue(worksheet.getCell(rule.fallbackCell).value);
+}
+
+function readRowAnchorValue(
+  worksheet: WorksheetLike,
+  rule: ExcelRowAnchorRule,
+  field: ExcelOrderField
+) {
+  const anchorRow = findRowAnchor(worksheet, rule, field);
+  if (rule.valueHeader) {
+    const search = findHeaderColumnCandidates(
+      worksheet,
+      rule.valueHeader,
+      field,
+      anchorRow
+    );
+    const candidates = search.candidates;
+    if (candidates.length > 0) {
+      if (candidates.length > 1) {
+        throw errorIssue(
+          'TEMPLATE_ANCHOR_AMBIGUOUS',
+          `Header for ${field} matches multiple columns: ${candidates
+            .map((candidate) => candidate.column)
+            .join(', ')}`,
+          field
+        );
+      }
+      assertColumnReference(candidates[0].column, field);
+      return candidates[0].value;
+    }
+    if (search.hasHeaderMatch) {
+      throw errorIssue(
+        'VALIDATION_ERROR',
+        `Header for ${field} was found, but its total row value is invalid`,
+        field
+      );
+    }
+  }
+
+  if (!rule.valueColumn) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `Configured value header was not found for ${field}`,
+      field
+    );
+  }
+  assertColumnReference(rule.valueColumn, field);
+  if (
+    rule.valueHeader &&
+    hasBlockedHeaderInColumn(
+      worksheet,
+      rule.valueHeader,
+      rule.valueColumn,
+      anchorRow
+    )
+  ) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `Configured fallback column ${rule.valueColumn} is marked as another field`,
+      field
+    );
+  }
+  const value = unwrapCellValue(
+    worksheet.getCell(`${rule.valueColumn}${anchorRow}`).value
+  );
+  try {
+    parseHeaderColumnValue(field, value);
+  } catch {
+    throw errorIssue(
+      'VALIDATION_ERROR',
+      `Configured fallback value for ${field} is invalid`,
+      field
+    );
+  }
+  if (
+    rule.valueHeader &&
+    !fallbackColumnHasOnlyExpectedContent(
+      worksheet,
+      rule.valueColumn,
+      anchorRow,
+      field
+    )
+  ) {
+    throw errorIssue(
+      'TEMPLATE_ANCHOR_NOT_FOUND',
+      `Configured fallback column ${rule.valueColumn} does not contain consistent ${field} values`,
+      field
+    );
+  }
+  return value;
 }
 
 function applyValueTransform(value: unknown, transform?: ExcelValueTransform) {
@@ -253,6 +664,36 @@ function parseTotalBoxes(value: unknown) {
   return boxes;
 }
 
+const EXCEL_FIELD_LABELS: Record<ExcelOrderField, string> = {
+  customerName: '客户名称',
+  orderDate: '下单日期',
+  totalBoxes: '总箱数',
+  totalAmountFen: '总金额',
+};
+
+function appendPreviewIssue(preview: ExcelOrderPreview, issue: ExcelIssue) {
+  if (isExcelFieldRecognitionIssue(issue) && issue.field) {
+    preview.warnings.push({
+      ...issue,
+      message: `${EXCEL_FIELD_LABELS[issue.field]}未识别，需要手动填写`,
+    });
+    return;
+  }
+  preview.errors.push(issue);
+}
+
+function parseFilenameDate(filename: string) {
+  const match = /(?:^|[^\d])(\d{4})[-_.](\d{1,2})[-_.](\d{1,2})(?=$|[^\d])/.exec(
+    filename
+  );
+  if (!match) return null;
+  try {
+    return datePartsToText(Number(match[1]), Number(match[2]), Number(match[3]));
+  } catch {
+    return null;
+  }
+}
+
 function getWorksheet(workbook: WorkbookLike, profile: ExcelTemplateProfile) {
   if (profile.worksheet.name) {
     return workbook.worksheets.find((worksheet) => worksheet.name === profile.worksheet.name);
@@ -329,15 +770,18 @@ export async function parseExcelOrderPreview(
         if (isCellRule(fieldRule)) {
           assertCellReference(fieldRule.cell, field);
           rawValue = unwrapCellValue(worksheet.getCell(fieldRule.cell).value);
+        } else if (isHeaderCellRule(fieldRule)) {
+          rawValue = readHeaderCellValue(worksheet, fieldRule, field);
         } else {
           rawValue = readRowAnchorValue(worksheet, fieldRule, field);
         }
         rawValues.set(field, applyValueTransform(rawValue, fieldRule.transform));
       } catch (error) {
         if (isRecordWithStringCode(error)) {
-          preview.errors.push(error as unknown as ExcelIssue);
+          appendPreviewIssue(preview, error as unknown as ExcelIssue);
         } else {
-          preview.errors.push(
+          appendPreviewIssue(
+            preview,
             errorIssue(
               'VALIDATION_ERROR',
               error instanceof Error ? error.message : 'Unable to read cell value',
@@ -362,7 +806,8 @@ export async function parseExcelOrderPreview(
         const parsed = parsers[field](rawValues.get(field));
         preview[field] = parsed as never;
       } catch (error) {
-        preview.errors.push(
+        appendPreviewIssue(
+          preview,
           errorIssue(
             'VALIDATION_ERROR',
             error instanceof Error ? error.message : `Invalid ${field}`,
@@ -373,6 +818,21 @@ export async function parseExcelOrderPreview(
     }
   } catch (error) {
     preview.errors.push(issueFromError(error));
+  }
+
+  if (preview.errors.length === 0 && preview.orderDate === null) {
+    const filenameDate = parseFilenameDate(preview.filename);
+    if (filenameDate) {
+      preview.orderDate = filenameDate;
+      preview.warnings = preview.warnings.filter(
+        (issue) => issue.field !== 'orderDate'
+      );
+      preview.warnings.push({
+        code: 'VALIDATION_ERROR',
+        message: `Excel 内容未识别完整日期，已使用文件名日期 ${filenameDate}`,
+        field: 'orderDate',
+      });
+    }
   }
 
   return preview;

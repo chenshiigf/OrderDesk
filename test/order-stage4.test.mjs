@@ -215,7 +215,7 @@ test('删除 DEDUCTION 后重新计算欠款并恢复 PENDING_PAYMENT', () => {
   }
 });
 
-test('欠款阈值筛选与搜索、状态组合交集，计数忽略当前状态', () => {
+test('欠款阈值筛选只包含待收款订单，并与搜索、状态组合交集', () => {
   const { db, sqlite } = openTestDatabase();
   try {
     const oldDue = createOrder(db, orderInput({
@@ -258,10 +258,9 @@ test('欠款阈值筛选与搜索、状态组合交集，计数忽略当前状�
       });
       assert.deepEqual(filtered.orders.map((order) => order.customerName).sort(), [
         '翰禾新订单',
-        '翰禾老订单',
       ]);
-      assert.equal(filtered.counts.all, 2);
-      assert.equal(filtered.counts.PREPARING, 1);
+      assert.equal(filtered.counts.all, 1);
+      assert.equal(filtered.counts.PREPARING, 0);
       assert.equal(filtered.counts.PENDING_PAYMENT, 1);
       assert.equal(filtered.counts.SETTLED, 0);
     }
@@ -283,7 +282,7 @@ test('欠款阈值筛选与搜索、状态组合交集，计数忽略当前状�
       today: '2026-08-21',
     });
     assert.deepEqual(statusFiltered.orders.map((order) => order.customerName), ['翰禾新订单']);
-    assert.equal(statusFiltered.counts.PREPARING, 1);
+    assert.equal(statusFiltered.counts.PREPARING, 0);
     assert.equal(statusFiltered.counts.PENDING_PAYMENT, 1);
   } finally {
     closeTestDatabase(sqlite);

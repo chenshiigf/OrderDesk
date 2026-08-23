@@ -186,6 +186,10 @@ export function isOrderStatus(value: string): value is OrderStatus {
   return (ORDER_STATUS_VALUES as readonly string[]).includes(value);
 }
 
+export function isOrderFinancialAmountVisible(status: OrderStatus) {
+  return status === 'PENDING_PAYMENT' || status === 'SETTLED';
+}
+
 export function isOrderTransactionType(
   value: string
 ): value is OrderTransactionType {
@@ -326,6 +330,16 @@ export function formatOrderDateDisplay(
   }
 
   const deliveryMmdd = input.deliveryDate.slice(5);
+  if (input.status !== 'PENDING_PAYMENT' && input.status !== 'SETTLED') {
+    return {
+      displayDate: `${deliveryMmdd} 出货`,
+      orderDateDisplay,
+      deliveryDateDisplay: `${deliveryMmdd} · —`,
+      ageDays,
+      debtDays: null,
+    };
+  }
+
   if (input.status === 'SETTLED' || input.dueAmountFen <= 0) {
     return {
       displayDate: `${deliveryMmdd} 出货·已结清`,

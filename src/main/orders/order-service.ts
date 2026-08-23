@@ -21,12 +21,14 @@ import {
 import type { ExcelFileSystem } from '../excel/excel-file-service.ts';
 import { createResyncPreview } from '../excel/excel-resync.ts';
 import { PRODUCTION_ORDER_EXCEL_PROFILE } from '../excel/excel-template-profile.ts';
-import type {
-  ExcelFileSelection,
-  ExcelOrderPreview,
-  ExcelOrderPreviewFields,
-  ExcelResyncPreview,
-  ExcelTemplateProfile,
+import {
+  isExcelFieldRecognitionIssue,
+  validateExcelImportPreviewFields,
+  type ExcelFileSelection,
+  type ExcelOrderPreview,
+  type ExcelOrderPreviewFields,
+  type ExcelResyncPreview,
+  type ExcelTemplateProfile,
 } from '../../shared/excel/excel.ts';
 import {
   calculateOrderBalance,
@@ -275,12 +277,20 @@ export function createOrderFromPreview(
 ): OrderSnapshot {
   const preview = 'preview' in options ? options.preview : options;
   const note = 'preview' in options ? options.note : null;
-  if (!Array.isArray(preview.errors) || preview.errors.length > 0) {
+  if (!Array.isArray(preview.errors)) {
     throw new Error('Cannot create order from an invalid Excel preview');
   }
+  const blockingErrors = preview.errors.filter(
+    (issue) => !isExcelFieldRecognitionIssue(issue)
+  );
+  if (blockingErrors.length > 0) {
+    throw new Error('Cannot create order from an invalid Excel preview');
+  }
+  const validatedFields = validateExcelImportPreviewFields(preview);
+  if (!validatedFields.valid) {
+    throw new Error(Object.values(validatedFields.errors).join('；'));
+  }
   if (
-    preview.customerName === null ||
-    preview.orderDate === null ||
     preview.totalBoxes === null ||
     preview.totalAmountFen === null
   ) {
@@ -291,8 +301,8 @@ export function createOrderFromPreview(
     throw new Error(`Excel file not found: ${fileInfo.path}`);
   }
   return createOrder(db, {
-    customerName: preview.customerName,
-    orderDate: preview.orderDate,
+    customerName: validatedFields.customerName,
+    orderDate: validatedFields.orderDate,
     totalBoxes: preview.totalBoxes,
     totalAmountFen: preview.totalAmountFen,
     note: note ?? null,

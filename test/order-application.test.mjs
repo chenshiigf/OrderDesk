@@ -25,6 +25,7 @@ import {
 import {
   formatFenCurrency,
   formatOrderDateDisplay,
+  isOrderFinancialAmountVisible,
 } from '../src/shared/order.ts';
 
 const migrationsFolder = path.join(process.cwd(), 'drizzle');
@@ -34,14 +35,44 @@ const fixturePath = path.join(tempDir, '翰禾订单.xlsx');
 async function writeProductionFixture(filePath, options = {}) {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Sheet1');
+  const layout = {
+    image: 'C',
+    size: 'D',
+    boxes: 'E',
+    unitPrice: 'F',
+    amount: 'J',
+    ...(options.layout ?? {}),
+  };
   worksheet.getCell('H2').value = options.customerName ?? '翰禾';
   worksheet.getCell('K2').value = options.orderDate ?? '2026.8.17下单';
+  if (options.includeHeaders) {
+    const headerRow = options.headerRow ?? 4;
+    const labels = {
+      image: '图片',
+      size: '尺寸',
+      boxes: '箱数',
+      unitPrice: '单价',
+      amount: '总金额',
+      ...(options.headerLabels ?? {}),
+    };
+    worksheet.getCell(`${layout.image}${headerRow}`).value = labels.image;
+    worksheet.getCell(`${layout.size}${headerRow}`).value = labels.size;
+    worksheet.getCell(`${layout.boxes}${headerRow}`).value = labels.boxes;
+    worksheet.getCell(`${layout.unitPrice}${headerRow}`).value = labels.unitPrice;
+    worksheet.getCell(`${layout.amount}${headerRow}`).value = labels.amount;
+  }
+  if (options.metadataHeaders) {
+    worksheet.getCell('A1').value = options.metadataHeaders.customer ?? 'CUSTOMER NAME';
+    worksheet.getCell('B1').value = options.metadataValues?.customer ?? 'English Customer';
+    worksheet.getCell('A2').value = options.metadataHeaders.date ?? 'ORDER DATE';
+    worksheet.getCell('B2').value = options.metadataValues?.date ?? '2026-08-13';
+  }
   worksheet.getCell('B5').value = '70327';
-  worksheet.getCell('E5').value = 4;
+  worksheet.getCell(`${layout.boxes}5`).value = 4;
   worksheet.getCell('F5').value = 4;
   worksheet.getCell('I5').value = 35;
   worksheet.getCell('B6').value = '70328';
-  worksheet.getCell('E6').value = 3;
+  worksheet.getCell(`${layout.boxes}6`).value = 3;
   worksheet.getCell('F6').value = 4;
   worksheet.getCell('I6').value = 20;
   const totalRows = options.totalRows ?? [5, 6];
@@ -49,12 +80,12 @@ async function writeProductionFixture(filePath, options = {}) {
   if (options.anchorRows !== 'missing') {
     for (const row of options.anchorRows ?? [totalRow]) {
       worksheet.getCell(`B${row}`).value = '合计：';
-      worksheet.getCell(`E${row}`).value = {
-        formula: `SUM(E5:E${row - 1})`,
-        result: options.totalBoxes ?? totalRows.reduce((sum, sourceRow) => sum + (worksheet.getCell(`E${sourceRow}`).value ?? 0), 0),
+      worksheet.getCell(`${layout.boxes}${row}`).value = {
+        formula: `SUM(${layout.boxes}5:${layout.boxes}${row - 1})`,
+        result: options.totalBoxes ?? totalRows.reduce((sum, sourceRow) => sum + (worksheet.getCell(`${layout.boxes}${sourceRow}`).value ?? 0), 0),
       };
-      worksheet.getCell(`J${row}`).value = {
-        formula: `SUM(J5:J${row - 1})`,
+      worksheet.getCell(`${layout.amount}${row}`).value = {
+        formula: `SUM(${layout.amount}5:${layout.amount}${row - 1})`,
         result: options.totalAmountYuan ?? 20536.800000000003,
       };
     }
@@ -112,6 +143,181 @@ test('生产 profile 按动态合计行解析真实订单四个字段', async ()
   assert.deepEqual(preview.errors, []);
 });
 
+test('生产 profile 按表头识别两种商品列顺序', async () => {
+  const sizeBeforeAmountPath = path.join(tempDir, 'size-before-amount.xlsx');
+  await writeProductionFixture(sizeBeforeAmountPath, {
+    includeHeaders: true,
+    layout: { amount: 'G' },
+  });
+  const sizeBeforeAmount = await parseExcelOrderPreview(
+    sizeBeforeAmountPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(sizeBeforeAmount.totalBoxes, 7);
+  assert.equal(sizeBeforeAmount.totalAmountFen, 2_053_680);
+  assert.deepEqual(sizeBeforeAmount.errors, []);
+
+  const sizeAfterAmountPath = path.join(tempDir, 'size-after-amount.xlsx');
+  await writeProductionFixture(sizeAfterAmountPath, {
+    includeHeaders: true,
+    layout: { boxes: 'D', unitPrice: 'E', amount: 'F', size: 'G' },
+    headerLabels: { boxes: '总 数 量：', amount: '合计金额' },
+  });
+  const sizeAfterAmount = await parseExcelOrderPreview(
+    sizeAfterAmountPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(sizeAfterAmount.totalBoxes, 7);
+  assert.equal(sizeAfterAmount.totalAmountFen, 2_053_680);
+  assert.deepEqual(sizeAfterAmount.errors, []);
+});
+
+test('真实样本按中英双语表头识别并使用文件名日期 fallback', async () => {
+  const samplePath = path.join(tempDir, '2026-08-14.xlsx');
+  await writeProductionFixture(samplePath, {
+    customerName: '',
+    orderDate: '2026.8',
+    includeHeaders: true,
+    layout: { boxes: 'D', amount: 'I', size: 'J' },
+    headerLabels: {
+      boxes: '箱数\nCTNS',
+      amount: '总金额\nAMOUNT',
+      size: '尺寸\nsize',
+    },
+    totalRow: 21,
+    totalBoxes: 32,
+    totalAmountYuan: 3404,
+  });
+  const preview = await parseExcelOrderPreview(
+    samplePath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(preview.customerName, null);
+  assert.equal(preview.orderDate, '2026-08-14');
+  assert.equal(preview.totalBoxes, 32);
+  assert.equal(preview.totalAmountFen, 340_400);
+  assert.deepEqual(preview.errors, []);
+  assert.ok(preview.warnings.some((issue) => issue.field === 'customerName'));
+});
+
+test('生产 profile 识别英文客户和日期表头', async () => {
+  const metadataPath = path.join(tempDir, 'metadata.xlsx');
+  await writeProductionFixture(metadataPath, {
+    includeHeaders: true,
+    metadataHeaders: { customer: 'CUSTOMER NAME', date: 'ORDER DATE' },
+    metadataValues: { customer: '双语客户', date: '2026/08/13' },
+  });
+  const preview = await parseExcelOrderPreview(
+    metadataPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(preview.customerName, '双语客户');
+  assert.equal(preview.orderDate, '2026-08-13');
+  assert.equal(preview.totalBoxes, 7);
+  assert.equal(preview.totalAmountFen, 2_053_680);
+  assert.deepEqual(preview.errors, []);
+});
+
+test('PRICE 或尺寸表头不会被固定 J 列 fallback 误判为总金额', async () => {
+  const pricePath = path.join(tempDir, 'price-only.xlsx');
+  await writeProductionFixture(pricePath, {
+    includeHeaders: true,
+    headerLabels: { amount: 'PRICE' },
+  });
+  const pricePreview = await parseExcelOrderPreview(
+    pricePath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(pricePreview.totalAmountFen, null);
+  assert.ok(pricePreview.warnings.some((issue) => issue.field === 'totalAmountFen'));
+
+  const sizePath = path.join(tempDir, 'size-only.xlsx');
+  await writeProductionFixture(sizePath, {
+    includeHeaders: true,
+    headerLabels: { amount: '尺寸' },
+  });
+  const sizePreview = await parseExcelOrderPreview(
+    sizePath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(sizePreview.totalAmountFen, null);
+  assert.ok(sizePreview.warnings.some((issue) => issue.field === 'totalAmountFen'));
+});
+
+test('QTY 不会在没有明确表头时被固定 E 列 fallback 误判为总箱数', async () => {
+  const qtyPath = path.join(tempDir, 'qty-only.xlsx');
+  await writeProductionFixture(qtyPath, {
+    includeHeaders: true,
+    headerLabels: { boxes: 'QTY' },
+  });
+  const preview = await parseExcelOrderPreview(
+    qtyPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(preview.totalBoxes, null);
+  assert.ok(preview.warnings.some((issue) => issue.field === 'totalBoxes'));
+});
+
+test('Excel 完整日期优先于文件名日期', async () => {
+  const pathWithDate = path.join(tempDir, '2026-08-14-content-date.xlsx');
+  await writeProductionFixture(pathWithDate, { orderDate: '2026.08.15下单' });
+  const preview = await parseExcelOrderPreview(
+    pathWithDate,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(preview.orderDate, '2026-08-15');
+});
+
+test('文件名日期 fallback 支持点号和下划线分隔符', async () => {
+  for (const filename of ['2026.08.14.xlsx', '2026_08_14.xlsx']) {
+    const samplePath = path.join(tempDir, filename);
+    await writeProductionFixture(samplePath, { orderDate: '2026.8' });
+    const preview = await parseExcelOrderPreview(
+      samplePath,
+      PRODUCTION_ORDER_EXCEL_PROFILE
+    );
+    assert.equal(preview.orderDate, '2026-08-14');
+  }
+});
+
+test('四项自动识别均失败后人工补齐仍可确认导入', async () => {
+  const allMissingPath = path.join(tempDir, 'all-fields-missing.xlsx');
+  await writeProductionFixture(allMissingPath, {
+    customerName: '',
+    orderDate: '',
+    totalBoxes: 'not-a-number',
+    totalAmountYuan: 'not-an-amount',
+  });
+  const parsed = await parseExcelOrderPreview(
+    allMissingPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(parsed.customerName, null);
+  assert.equal(parsed.orderDate, null);
+  assert.equal(parsed.totalBoxes, null);
+  assert.equal(parsed.totalAmountFen, null);
+
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, {
+      preview: {
+        ...parsed,
+        customerName: '人工客户',
+        orderDate: '2026-08-14',
+        totalBoxes: 32,
+        totalAmountFen: 340_400,
+      },
+      note: null,
+    });
+    assert.equal(created.order.customerName, '人工客户');
+    assert.equal(created.order.orderDate, '2026-08-14');
+    assert.equal(created.order.totalBoxes, 32);
+    assert.equal(created.order.totalAmountFen, 340_400);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
 test('生产 profile 找不到或找到多个合计行时拒绝猜测', async () => {
   const missingPath = path.join(tempDir, 'missing-total.xlsx');
   await writeProductionFixture(missingPath, { anchorRows: 'missing' });
@@ -119,7 +325,9 @@ test('生产 profile 找不到或找到多个合计行时拒绝猜测', async ()
     missingPath,
     PRODUCTION_ORDER_EXCEL_PROFILE
   );
-  assert.ok(missing.errors.some((issue) => /合计/.test(issue.message)));
+  assert.deepEqual(missing.errors, []);
+  assert.ok(missing.warnings.some((issue) => issue.field === 'totalBoxes'));
+  assert.ok(missing.warnings.some((issue) => issue.field === 'totalAmountFen'));
 
   const ambiguousPath = path.join(tempDir, 'ambiguous-total.xlsx');
   await writeProductionFixture(ambiguousPath, { anchorRows: [7, 8] });
@@ -127,7 +335,8 @@ test('生产 profile 找不到或找到多个合计行时拒绝猜测', async ()
     ambiguousPath,
     PRODUCTION_ORDER_EXCEL_PROFILE
   );
-  assert.ok(ambiguous.errors.some((issue) => /多个|multiple/i.test(issue.message)));
+  assert.ok(ambiguous.warnings.some((issue) => /总箱数|totalBoxes/.test(issue.message)));
+  assert.ok(ambiguous.warnings.some((issue) => /总金额|totalAmountFen/.test(issue.message)));
 });
 
 test('Order service 只在预览确认后创建订单并返回派生金额', async () => {
@@ -153,6 +362,133 @@ test('Order service 只在预览确认后创建订单并返回派生金额', asy
     assert.equal(listed.orders[0].deductionAmountFen, 100_000);
     assert.equal(listed.orders[0].dueAmountFen, 1_400_000);
     assert.equal(listed.orders[0].displayDate, '08-17 下单·3天');
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('客户解析失败但人工填写后仍可确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      customerName: '人工确认客户',
+      errors: [{
+        code: 'VALIDATION_ERROR',
+        field: 'customerName',
+        message: 'Customer name is required',
+      }],
+    }));
+    assert.equal(created.order.customerName, '人工确认客户');
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('下单日期解析失败但人工填写后仍可确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      orderDate: '2026-08-21',
+      errors: [{
+        code: 'VALIDATION_ERROR',
+        field: 'orderDate',
+        message: 'Date value is invalid',
+      }],
+    }));
+    assert.equal(created.order.orderDate, '2026-08-21');
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('总箱数解析失败但人工填写后仍可确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      totalBoxes: 8,
+      errors: [{
+        code: 'VALIDATION_ERROR',
+        field: 'totalBoxes',
+        message: 'Total boxes is invalid',
+      }],
+    }));
+    assert.equal(created.order.totalBoxes, 8);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('总金额解析失败但人工填写后仍可确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      totalAmountFen: 2_500_050,
+      errors: [{
+        code: 'VALIDATION_ERROR',
+        field: 'totalAmountFen',
+        message: 'Amount is invalid',
+      }],
+    }));
+    assert.equal(created.order.totalAmountFen, 2_500_050);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('人工修改识别出的总箱数和总金额后保存最终人工值', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      totalBoxes: 9,
+      totalAmountFen: 3_000_100,
+    }));
+    assert.equal(created.order.totalBoxes, 9);
+    assert.equal(created.order.totalAmountFen, 3_000_100);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('人工填写非法下单日期时不能确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    assert.throws(
+      () => createOrderFromPreview(db, previewFor({ orderDate: '2026-02-30' })),
+      /下单日期格式不正确/
+    );
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('客户和下单日期都缺失时不能确认导入', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    assert.throws(
+      () => createOrderFromPreview(db, previewFor({
+        customerName: null,
+        orderDate: null,
+        errors: [
+          { code: 'VALIDATION_ERROR', field: 'customerName', message: 'required' },
+          { code: 'VALIDATION_ERROR', field: 'orderDate', message: 'required' },
+        ],
+      })),
+      /客户名称不能为空.*下单日期不能为空/
+    );
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('人工修改客户和日期后保存最终确认值并去除前后空格', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({
+      customerName: '  人工修改客户  ',
+      orderDate: ' 2026-08-22 ',
+    }));
+    assert.equal(created.order.customerName, '人工修改客户');
+    assert.equal(created.order.orderDate, '2026-08-22');
   } finally {
     closeTestDatabase(sqlite);
   }
@@ -263,6 +599,18 @@ test('金额格式和订单日期显示使用整数分及自然日', () => {
       debtDays: null,
     }
   );
+  for (const status of ['PENDING_CONFIRMATION', 'PREPARING', 'PENDING_DELIVERY']) {
+    const display = formatOrderDateDisplay({
+      orderDate: '2026-08-01',
+      deliveryDate: '2026-08-05',
+      status,
+      dueAmountFen: 1,
+    }, '2026-08-21');
+    assert.equal(display.debtDays, null);
+    assert.doesNotMatch(display.displayDate, /欠/);
+    assert.doesNotMatch(display.deliveryDateDisplay, /欠/);
+    assert.equal(display.deliveryDateDisplay, '08-05 · —');
+  }
   assert.deepEqual(
     formatOrderDateDisplay({
       orderDate: '2026-08-01',
@@ -293,6 +641,14 @@ test('金额格式和订单日期显示使用整数分及自然日', () => {
       debtDays: null,
     }
   );
+});
+
+test('资金金额只在待收款和已结清状态显示', () => {
+  assert.equal(isOrderFinancialAmountVisible('PENDING_CONFIRMATION'), false);
+  assert.equal(isOrderFinancialAmountVisible('PREPARING'), false);
+  assert.equal(isOrderFinancialAmountVisible('PENDING_DELIVERY'), false);
+  assert.equal(isOrderFinancialAmountVisible('PENDING_PAYMENT'), true);
+  assert.equal(isOrderFinancialAmountVisible('SETTLED'), true);
 });
 
 test('共享订单模块不依赖 renderer 不可用的 Node path', () => {

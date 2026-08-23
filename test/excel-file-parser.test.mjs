@@ -17,6 +17,7 @@ import {
   parseExcelOrderPreview,
   parseOrderDateValue,
 } from '../src/main/excel-parser.ts';
+import { validateExcelImportTotals } from '../src/shared/excel/excel.ts';
 import { createResyncPreview } from '../src/main/excel-resync.ts';
 
 let fixtureDirectory;
@@ -25,7 +26,10 @@ let fixtureXlsmPath;
 let changedAmountPath;
 let corruptPath;
 let missingCustomerPath;
+let missingDatePath;
 let missingAmountPath;
+let missingAllPath;
+let partialDatePath;
 
 const fixtureProfile = {
   id: 'test-fixture-order-profile',
@@ -61,14 +65,25 @@ before(async () => {
   changedAmountPath = path.join(fixtureDirectory, 'changed-amount.xlsx');
   corruptPath = path.join(fixtureDirectory, 'corrupt.xlsx');
   missingCustomerPath = path.join(fixtureDirectory, 'missing-customer.xlsx');
+  missingDatePath = path.join(fixtureDirectory, 'missing-date.xlsx');
   missingAmountPath = path.join(fixtureDirectory, 'missing-amount.xlsx');
+  missingAllPath = path.join(fixtureDirectory, 'missing-all.xlsx');
+  partialDatePath = path.join(fixtureDirectory, '2026-08.xlsx');
 
   await writeFixture(fixturePath);
   await copyFile(fixturePath, fixtureXlsmPath);
   await writeFixture(changedAmountPath, { totalAmountFen: '￥18,500.00' });
   await writeFile(corruptPath, 'not an xlsx zip');
   await writeFixture(missingCustomerPath, { customerName: '' });
+  await writeFixture(missingDatePath, { orderDate: '' });
   await writeFixture(missingAmountPath, { totalAmountFen: '' });
+  await writeFixture(missingAllPath, {
+    customerName: '',
+    orderDate: '',
+    totalBoxes: '',
+    totalAmountFen: '',
+  });
+  await writeFixture(partialDatePath, { orderDate: '2026.8' });
 });
 
 after(async () => {
@@ -238,20 +253,53 @@ test('金额转换统一为整数分', () => {
   assert.equal(parseAmountFen('￥20,000.50'), 2_000_050);
 });
 
+test('人工修正总箱数和总金额遵循现有输入规则并转换为整数分', () => {
+  assert.deepEqual(
+    validateExcelImportTotals(' 9 ', '￥30,001.00'),
+    {
+      totalBoxes: 9,
+      totalAmountFen: 3_000_100,
+      errors: {},
+      valid: true,
+    }
+  );
+  const invalid = validateExcelImportTotals('3.5', '12.345');
+  assert.equal(invalid.valid, false);
+  assert.match(invalid.errors.totalBoxes ?? '', /非负整数/);
+  assert.match(invalid.errors.totalAmountFen ?? '', /格式不正确/);
+});
+
 test('Excel Date 对象按本地自然日转换，不发生 UTC 偏移', () => {
   assert.equal(parseOrderDateValue(new Date(2026, 7, 20)), '2026-08-20');
   assert.equal(parseOrderDateValue(46_254), '2026-08-20');
   assert.equal(parseOrderDateValue('2026/08/21'), '2026-08-21');
 });
 
-test('缺少客户或金额返回 validation error，不抛出主进程异常', async () => {
+test('只有年月且文件名没有完整日期时不自动补齐日期', async () => {
+  const preview = await parseExcelOrderPreview(partialDatePath, fixtureProfile);
+  assert.equal(preview.orderDate, null);
+  assert.ok(preview.warnings.some((issue) => issue.field === 'orderDate'));
+});
+
+test('缺少客户、日期或金额返回可恢复识别提示，不抛出主进程异常', async () => {
   const missingCustomer = await parseExcelOrderPreview(
     missingCustomerPath,
     fixtureProfile
   );
   assert.ok(
-    missingCustomer.errors.some(
+    missingCustomer.warnings.some(
       (issue) => issue.code === 'VALIDATION_ERROR' && issue.field === 'customerName'
+    )
+  );
+
+  const missingDate = await parseExcelOrderPreview(
+    missingDatePath,
+    fixtureProfile
+  );
+  assert.equal(missingDate.orderDate, null);
+  assert.ok(
+    missingDate.warnings.some(
+      (issue) => issue.code === 'VALIDATION_ERROR' && issue.field === 'orderDate'
     )
   );
 
@@ -260,9 +308,22 @@ test('缺少客户或金额返回 validation error，不抛出主进程异常', 
     fixtureProfile
   );
   assert.ok(
-    missingAmount.errors.some(
+    missingAmount.warnings.some(
       (issue) => issue.code === 'VALIDATION_ERROR' && issue.field === 'totalAmountFen'
     )
+  );
+});
+
+test('可读取 Excel 的四个索引字段全部缺失时仍返回可编辑预览', async () => {
+  const preview = await parseExcelOrderPreview(missingAllPath, fixtureProfile);
+  assert.equal(preview.customerName, null);
+  assert.equal(preview.orderDate, null);
+  assert.equal(preview.totalBoxes, null);
+  assert.equal(preview.totalAmountFen, null);
+  assert.deepEqual(preview.errors, []);
+  assert.equal(
+    new Set(preview.warnings.map((issue) => issue.field)).size,
+    4
   );
 });
 

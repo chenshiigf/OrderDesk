@@ -44,9 +44,17 @@ import {
   WarningAmber,
 } from '@mui/icons-material';
 import { Fragment, useCallback, useEffect, useState, type MouseEvent } from 'react';
-import type { ExcelIssue, ExcelOrderPreview, ExcelResyncPreview } from '@shared/excel/excel';
+import {
+  isExcelFieldRecognitionIssue,
+  validateExcelImportTotals,
+  validateExcelImportPreviewFields,
+  type ExcelIssue,
+  type ExcelOrderPreview,
+  type ExcelResyncPreview,
+} from '@shared/excel/excel';
 import {
   formatFenCurrency,
+  isOrderFinancialAmountVisible,
   localDateText,
   ORDER_STATUS_LABELS,
   ORDER_DEBT_DAYS_VALUES,
@@ -86,12 +94,29 @@ function statusColor(status: OrderStatus) {
   return 'default';
 }
 
-function hasRequiredPreviewFields(preview: ExcelOrderPreview) {
+function amountFenToInput(value: number | null) {
+  return value === null ? '' : (value / 100).toFixed(2);
+}
+
+function hasRequiredPreviewFields(
+  preview: ExcelOrderPreview,
+  totalBoxesText: string,
+  totalAmountText: string
+) {
+  const validatedFields = validateExcelImportPreviewFields(preview);
+  const validatedTotals = validateExcelImportTotals(totalBoxesText, totalAmountText);
   return (
-    preview.customerName !== null &&
-    preview.orderDate !== null &&
-    preview.totalBoxes !== null &&
-    preview.totalAmountFen !== null
+    validatedFields.valid &&
+    validatedTotals.valid
+  );
+}
+
+function hasCompleteSyncFields(preview: ExcelResyncPreview) {
+  return (
+    preview.new.customerName !== null &&
+    preview.new.orderDate !== null &&
+    preview.new.totalBoxes !== null &&
+    preview.new.totalAmountFen !== null
   );
 }
 
@@ -110,6 +135,8 @@ export default function OrderWorkbench() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmingImport, setConfirmingImport] = useState(false);
   const [importNote, setImportNote] = useState('');
+  const [importTotalBoxes, setImportTotalBoxes] = useState('');
+  const [importTotalAmount, setImportTotalAmount] = useState('');
   const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
   const [editingNote, setEditingNote] = useState('');
   const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
@@ -174,6 +201,8 @@ export default function OrderWorkbench() {
       setPreviewOpen(false);
       setPreview(null);
       setImportNote('');
+      setImportTotalBoxes('');
+      setImportTotalAmount('');
     }
   };
 
@@ -188,6 +217,10 @@ export default function OrderWorkbench() {
       if (selected.status === 'cancelled') return;
       const parsed = await window.excelApi.parseExcelPreview(selected.path);
       setPreview(parsed);
+      setImportTotalBoxes(
+        parsed.totalBoxes === null ? '' : String(parsed.totalBoxes)
+      );
+      setImportTotalAmount(amountFenToInput(parsed.totalAmountFen));
       setPreviewOpen(true);
     } catch (importError) {
       showError(importError instanceof Error ? importError.message : 'Excel 导入失败');
@@ -197,13 +230,43 @@ export default function OrderWorkbench() {
   };
 
   const handleConfirmImport = async () => {
-    if (!preview || !window.orderApi || preview.errors.length > 0 || !hasRequiredPreviewFields(preview)) {
+    if (!preview || !window.orderApi) {
       return;
     }
+    const validatedFields = validateExcelImportPreviewFields(preview);
+    const validatedTotals = validateExcelImportTotals(
+      importTotalBoxes,
+      importTotalAmount
+    );
+    const blockingErrors = preview.errors.filter(
+      (issue) => !isExcelFieldRecognitionIssue(issue)
+    );
+    if (
+      blockingErrors.length > 0 ||
+      !validatedFields.valid ||
+      !validatedTotals.valid
+    ) {
+      setPreview({
+        ...preview,
+        customerName: validatedFields.customerName,
+        orderDate: validatedFields.orderDate,
+        totalBoxes: validatedTotals.totalBoxes,
+        totalAmountFen: validatedTotals.totalAmountFen,
+      });
+      return;
+    }
+    const confirmedPreview: ExcelOrderPreview = {
+      ...preview,
+      customerName: validatedFields.customerName,
+      orderDate: validatedFields.orderDate,
+      totalBoxes: validatedTotals.totalBoxes as number,
+      totalAmountFen: validatedTotals.totalAmountFen as number,
+      errors: blockingErrors,
+    };
     setConfirmingImport(true);
     try {
       await window.orderApi.createOrderFromPreview({
-        preview,
+        preview: confirmedPreview,
         note: importNote.trim() || null,
       });
       showSuccess('订单已创建');
@@ -438,7 +501,13 @@ export default function OrderWorkbench() {
   };
 
   const confirmExcelSync = async () => {
-    if (!syncPreview || !window.orderApi || syncPreview.preview.errors.length > 0 || !syncPreview.preview.hasChanges) return;
+    if (
+      !syncPreview ||
+      !window.orderApi ||
+      syncPreview.preview.errors.length > 0 ||
+      !syncPreview.preview.hasChanges ||
+      !hasCompleteSyncFields(syncPreview.preview)
+    ) return;
     setSyncConfirming(true);
     try {
       await window.orderApi.confirmExcelSync({
@@ -462,6 +531,26 @@ export default function OrderWorkbench() {
   };
 
   const debtFilterLabel = debtFilter === 'ALL' ? '全部' : `${debtFilter}天+`;
+  const importValidation = preview
+    ? validateExcelImportPreviewFields(preview)
+    : null;
+  const importTotalsValidation = validateExcelImportTotals(
+    importTotalBoxes,
+    importTotalAmount
+  );
+  const importBlockingErrors = preview
+    ? preview.errors.filter((issue) => !isExcelFieldRecognitionIssue(issue))
+    : [];
+  const importWarnings = preview
+    ? preview.warnings.filter((issue) => {
+      if (!isExcelFieldRecognitionIssue(issue) || !issue.field) return true;
+      if (issue.message.includes('已使用文件名日期')) return true;
+      if (issue.field === 'customerName' || issue.field === 'orderDate') {
+        return Boolean(importValidation?.errors[issue.field]);
+      }
+      return Boolean(importTotalsValidation.errors[issue.field]);
+    })
+    : [];
 
   return (
     <Box sx={{ width: '100%', maxWidth: 1600, mx: 'auto' }}>
@@ -652,7 +741,7 @@ export default function OrderWorkbench() {
                       aria-label={`查看${order.customerName}资金流水`}
                       sx={{ minWidth: 0, width: '100%', px: 0, justifyContent: 'flex-end' }}
                     >
-                      {order.deliveryDate ? formatFenCurrency(order.paidAmountFen) : '—'}
+                      {isOrderFinancialAmountVisible(order.status) ? formatFenCurrency(order.paidAmountFen) : '-'}
                     </Button>
                   </TableCell>
                   <TableCell align='right' sx={{ width: 92 }}>
@@ -663,11 +752,11 @@ export default function OrderWorkbench() {
                       aria-label={`查看${order.customerName}资金流水`}
                       sx={{ minWidth: 0, width: '100%', px: 0, justifyContent: 'flex-end' }}
                     >
-                      {order.deliveryDate ? formatFenCurrency(order.deductionAmountFen) : '—'}
+                      {isOrderFinancialAmountVisible(order.status) ? formatFenCurrency(order.deductionAmountFen) : '-'}
                     </Button>
                   </TableCell>
-                  <TableCell align='right' sx={{ width: 100, color: order.deliveryDate ? (order.dueAmountFen > 0 ? 'error.main' : 'success.main') : 'text.secondary', fontWeight: 600 }}>
-                    {order.deliveryDate ? formatFenCurrency(order.dueAmountFen) : '—'}
+                  <TableCell align='right' sx={{ width: 100, color: isOrderFinancialAmountVisible(order.status) ? (order.dueAmountFen > 0 ? 'error.main' : 'success.main') : 'text.secondary', fontWeight: 600 }}>
+                    {isOrderFinancialAmountVisible(order.status) ? formatFenCurrency(order.dueAmountFen) : '-'}
                   </TableCell>
                   <TableCell sx={{ width: 76 }}>
                     <Chip
@@ -995,7 +1084,13 @@ export default function OrderWorkbench() {
           <Button
             variant='contained'
             onClick={() => void confirmExcelSync()}
-            disabled={!syncPreview || syncPreview.preview.errors.length > 0 || !syncPreview.preview.hasChanges || syncConfirming}
+            disabled={
+              !syncPreview ||
+              syncPreview.preview.errors.length > 0 ||
+              !syncPreview.preview.hasChanges ||
+              !hasCompleteSyncFields(syncPreview.preview) ||
+              syncConfirming
+            }
           >
             {syncConfirming ? <CircularProgress size={16} color='inherit' /> : '确认同步'}
           </Button>
@@ -1007,19 +1102,19 @@ export default function OrderWorkbench() {
         <DialogContent dividers>
           {preview && (
             <Stack spacing={2}>
-              {preview.errors.length > 0 && (
+              {importBlockingErrors.length > 0 && (
                 <Alert severity='error' icon={<WarningAmber />}>
                   <Typography variant='subtitle2'>无法确认导入</Typography>
-                  {preview.errors.map((issue, index) => (
+                  {importBlockingErrors.map((issue, index) => (
                     <Typography key={`${issue.code}-${index}`} variant='body2'>
                       {issueText(issue)}
                     </Typography>
                   ))}
                 </Alert>
               )}
-              {preview.warnings.length > 0 && (
+              {importWarnings.length > 0 && (
                 <Alert severity='warning'>
-                  {preview.warnings.map((issue, index) => (
+                  {importWarnings.map((issue, index) => (
                     <Typography key={`${issue.code}-${index}`} variant='body2'>
                       {issueText(issue)}
                     </Typography>
@@ -1028,13 +1123,46 @@ export default function OrderWorkbench() {
               )}
               <Box sx={{ display: 'grid', gridTemplateColumns: '110px 1fr', rowGap: 1.25, columnGap: 2, alignItems: 'center' }}>
                 <Typography color='text.secondary'>客户</Typography>
-                <Typography fontWeight={600}>{preview.customerName ?? '—'}</Typography>
+                <TextField
+                  value={preview.customerName ?? ''}
+                  onChange={(event) => setPreview({ ...preview, customerName: event.target.value })}
+                  error={Boolean(importValidation?.errors.customerName)}
+                  helperText={importValidation?.errors.customerName}
+                  fullWidth
+                  size='small'
+                  placeholder='请输入客户名称'
+                />
                 <Typography color='text.secondary'>下单日期</Typography>
-                <Typography>{preview.orderDate ?? '—'}</Typography>
+                <TextField
+                  type='date'
+                  value={preview.orderDate ?? ''}
+                  onChange={(event) => setPreview({ ...preview, orderDate: event.target.value })}
+                  error={Boolean(importValidation?.errors.orderDate)}
+                  helperText={importValidation?.errors.orderDate}
+                  fullWidth
+                  size='small'
+                  InputLabelProps={{ shrink: true }}
+                />
                 <Typography color='text.secondary'>总箱数</Typography>
-                <Typography>{preview.totalBoxes === null ? '—' : `${preview.totalBoxes} 箱`}</Typography>
+                <TextField
+                  value={importTotalBoxes}
+                  onChange={(event) => setImportTotalBoxes(event.target.value)}
+                  error={Boolean(importTotalsValidation.errors.totalBoxes)}
+                  helperText={importTotalsValidation.errors.totalBoxes}
+                  fullWidth
+                  size='small'
+                  placeholder='请输入总箱数'
+                />
                 <Typography color='text.secondary'>总金额</Typography>
-                <Typography>{preview.totalAmountFen === null ? '—' : formatFenCurrency(preview.totalAmountFen)}</Typography>
+                <TextField
+                  value={importTotalAmount}
+                  onChange={(event) => setImportTotalAmount(event.target.value)}
+                  error={Boolean(importTotalsValidation.errors.totalAmountFen)}
+                  helperText={importTotalsValidation.errors.totalAmountFen}
+                  fullWidth
+                  size='small'
+                  placeholder='请输入总金额（元）'
+                />
                 <Typography color='text.secondary'>Excel 文件</Typography>
                 <Typography sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{preview.filename}</Typography>
               </Box>
@@ -1054,7 +1182,16 @@ export default function OrderWorkbench() {
           <Button
             variant='contained'
             onClick={() => void handleConfirmImport()}
-            disabled={!preview || preview.errors.length > 0 || !hasRequiredPreviewFields(preview) || confirmingImport}
+            disabled={
+              !preview ||
+              importBlockingErrors.length > 0 ||
+              !hasRequiredPreviewFields(
+                preview,
+                importTotalBoxes,
+                importTotalAmount
+              ) ||
+              confirmingImport
+            }
             startIcon={confirmingImport ? <CircularProgress size={16} color='inherit' /> : <Check />}
           >
             确认导入

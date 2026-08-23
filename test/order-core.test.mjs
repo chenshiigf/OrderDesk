@@ -231,6 +231,82 @@ test('进入 PENDING_PAYMENT 必须提供 delivery_date，且由调用方传入'
   }
 });
 
+test('订单退回前置状态不删除资金流水，重新待收款时恢复原余额', () => {
+  for (const status of ['PENDING_DELIVERY', 'PREPARING', 'PENDING_CONFIRMATION']) {
+    const { db, sqlite } = openTestDatabase();
+    try {
+      const created = createOrder(
+        db,
+        orderInput({ deliveryDate: '2026-08-10' })
+      );
+      setOrderStatus(db, {
+        orderId: created.order.id,
+        status: 'PENDING_PAYMENT',
+      });
+      const withPayment = recordOrderTransaction(db, {
+        orderId: created.order.id,
+        type: 'PAYMENT',
+        amountFen: 500_000,
+      });
+      const beforeRollback = recordOrderTransaction(db, {
+        orderId: created.order.id,
+        type: 'DEDUCTION',
+        amountFen: 100_000,
+      });
+      const transactionSnapshot = beforeRollback.transactions.map((transaction) => ({
+        id: transaction.id,
+        orderId: transaction.orderId,
+        type: transaction.type,
+        amountFen: transaction.amountFen,
+        note: transaction.note,
+      }));
+
+      assert.equal(withPayment.order.status, 'PENDING_PAYMENT');
+      assert.equal(beforeRollback.balance.paidFen, 500_000);
+      assert.equal(beforeRollback.balance.deductionsFen, 100_000);
+      assert.equal(beforeRollback.balance.dueFen, 1_400_000);
+
+      const rolledBack = setOrderStatus(db, {
+        orderId: created.order.id,
+        status,
+      });
+      assert.equal(rolledBack.order.status, status);
+      assert.equal(rolledBack.order.deliveryDate, '2026-08-10');
+      assert.deepEqual(rolledBack.transactions.map((transaction) => ({
+        id: transaction.id,
+        orderId: transaction.orderId,
+        type: transaction.type,
+        amountFen: transaction.amountFen,
+        note: transaction.note,
+      })), transactionSnapshot);
+      assert.deepEqual(rolledBack.balance, {
+        paidFen: 500_000,
+        deductionsFen: 100_000,
+        receivableFen: 1_900_000,
+        dueFen: 1_400_000,
+      });
+      assert.equal(
+        sqlite
+          .prepare('SELECT COUNT(*) AS count FROM order_transactions WHERE order_id = ?')
+          .get(created.order.id).count,
+        2
+      );
+
+      const reentered = setOrderStatus(db, {
+        orderId: created.order.id,
+        status: 'PENDING_PAYMENT',
+      });
+      assert.equal(reentered.order.status, 'PENDING_PAYMENT');
+      assert.equal(reentered.order.deliveryDate, '2026-08-10');
+      assert.equal(reentered.balance.paidFen, 500_000);
+      assert.equal(reentered.balance.dueFen, 1_400_000);
+      assert.equal(reentered.transactions.length, 2);
+    } finally {
+      closeTestDatabase(sqlite);
+    }
+  }
+});
+
 test('同一路径规范化后不能重复创建订单', () => {
   const { db, sqlite } = openTestDatabase();
   try {
