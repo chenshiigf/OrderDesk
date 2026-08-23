@@ -17,8 +17,8 @@ import { registerInvoiceHandlers } from './invoice';
 import { registerPaymentHandlers } from './payment';
 import { registerInvoiceFormatHandlers } from './invoice-format';
 import { registerReportHandlers } from './report';
-import { registerExcelHandlers } from './excel-ipc';
-import { registerOrderHandlers } from './order-ipc';
+import { registerExcelHandlers } from './excel/excel-ipc';
+import { registerOrderHandlers } from './orders/order-ipc';
 import {
   createWorkspaceBootstrap,
   getDefaultWorkspacePaths,

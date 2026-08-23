@@ -44,7 +44,7 @@ import {
   WarningAmber,
 } from '@mui/icons-material';
 import { Fragment, useCallback, useEffect, useState, type MouseEvent } from 'react';
-import type { ExcelIssue, ExcelOrderPreview, ExcelResyncPreview } from '@shared/excel';
+import type { ExcelIssue, ExcelOrderPreview, ExcelResyncPreview } from '@shared/excel/excel';
 import {
   formatFenCurrency,
   localDateText,
@@ -56,7 +56,7 @@ import {
   type OrderListItem,
   type OrderStatus,
   type OrderTransactionType,
-} from '@shared/order';
+} from '@shared/orders/order';
 import { useNotification } from '@/providers/notification';
 
 type StatusTab = 'ALL' | OrderStatus;
