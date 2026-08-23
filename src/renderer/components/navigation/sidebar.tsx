@@ -8,13 +8,12 @@ import {
   ListItemText,
   Toolbar,
   Divider,
-  Typography,
 } from '@mui/material';
 import { Settings, TableView } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router';
 import { Routes } from '@/common/routes';
 
-const drawerWidth = 240;
+const drawerWidth = 160;
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -26,7 +25,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const location = useLocation();
 
   const menuItems = [
-    { text: 'Excel订单工作台', icon: <TableView />, path: Routes.Orders },
+    { text: '订单', icon: <TableView />, path: Routes.Orders },
     { text: '设置', icon: <Settings />, path: Routes.Settings },
   ];
 
@@ -37,11 +36,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
   const drawer = (
     <Box>
-      <Toolbar>
-        <Typography variant='h6' noWrap component='div'>
-          Excel订单工作台
-        </Typography>
-      </Toolbar>
+      <Toolbar />
       <Divider />
       <List>
         {menuItems.map((item) => (

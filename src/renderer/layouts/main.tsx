@@ -33,7 +33,7 @@ export default function MainLayout() {
         sx={{
           flexGrow: 1,
           p: 3,
-          width: { sm: `calc(100% - 240px)` },
+          width: { sm: `calc(100% - 160px)` },
           height: '100vh',
           overflow: 'auto',
           bgcolor: 'grey.50',

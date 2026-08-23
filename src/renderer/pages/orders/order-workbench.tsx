@@ -128,6 +128,8 @@ export default function OrderWorkbench() {
   const [transactionAmount, setTransactionAmount] = useState('');
   const [transactionNote, setTransactionNote] = useState('');
   const [transactionSaving, setTransactionSaving] = useState(false);
+  const [settleDialogOrder, setSettleDialogOrder] = useState<OrderListItem | null>(null);
+  const [settleSaving, setSettleSaving] = useState(false);
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowOrder, setFlowOrder] = useState<OrderDetailsView | null>(null);
   const [flowLoading, setFlowLoading] = useState(false);
@@ -325,6 +327,35 @@ export default function OrderWorkbench() {
     setTransactionDialog({ order, type });
   };
 
+  const openSettleDialog = (order: OrderListItem) => {
+    if (order.dueAmountFen <= 0) return;
+    setSettleDialogOrder(order);
+  };
+
+  const closeSettleDialog = (force = false) => {
+    if (force || !settleSaving) setSettleDialogOrder(null);
+  };
+
+  const confirmSettle = async () => {
+    if (!settleDialogOrder || settleDialogOrder.dueAmountFen <= 0 || !window.orderApi) return;
+    setSettleSaving(true);
+    try {
+      await window.orderApi.recordTransaction({
+        orderId: settleDialogOrder.id,
+        type: 'PAYMENT',
+        amountFen: settleDialogOrder.dueAmountFen,
+        note: null,
+      });
+      showSuccess('订单已结清');
+      closeSettleDialog(true);
+      await loadOrders();
+    } catch (settleError) {
+      showError(settleError instanceof Error ? settleError.message : '订单结清失败');
+    } finally {
+      setSettleSaving(false);
+    }
+  };
+
   const closeTransactionDialog = (force = false) => {
     if (force || !transactionSaving) setTransactionDialog(null);
   };
@@ -437,7 +468,7 @@ export default function OrderWorkbench() {
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent='space-between' alignItems={{ sm: 'center' }} spacing={1.5} sx={{ mb: 1.5 }}>
         <Box>
           <Typography variant='h4' sx={{ fontWeight: 700, color: 'primary.dark' }}>
-            Excel订单工作台
+            订单工作台
           </Typography>
           <Typography variant='body2' color='text.secondary'>
             Excel 是订单原件，这里负责索引、跟进和打开原文件。
@@ -725,9 +756,14 @@ export default function OrderWorkbench() {
                       variant='outlined'
                       sx={{ '& .MuiButton-root': { minWidth: 0, px: 0.55 } }}
                     >
-                      <Button onClick={() => openTransactionDialog(order, 'PAYMENT')}>收款</Button>
                       <Button
-                        aria-label='收款选项'
+                        onClick={() => openSettleDialog(order)}
+                        disabled={order.dueAmountFen <= 0}
+                      >
+                        {order.dueAmountFen > 0 ? '结清' : '已结清'}
+                      </Button>
+                      <Button
+                        aria-label='资金操作选项'
                         onClick={(event) => {
                           setTransactionMenuAnchor(event.currentTarget);
                           setTransactionMenuOrder(order);
@@ -765,6 +801,9 @@ export default function OrderWorkbench() {
         open={Boolean(transactionMenuAnchor)}
         onClose={() => { setTransactionMenuAnchor(null); setTransactionMenuOrder(null); }}
       >
+        <MenuItem onClick={() => transactionMenuOrder && openTransactionDialog(transactionMenuOrder, 'PAYMENT')}>
+          收款
+        </MenuItem>
         <MenuItem onClick={() => transactionMenuOrder && openTransactionDialog(transactionMenuOrder, 'DEDUCTION')}>
           扣款
         </MenuItem>
@@ -789,6 +828,22 @@ export default function OrderWorkbench() {
           <Button onClick={() => closeDeliveryDialog()} disabled={statusSaving}>取消</Button>
           <Button variant='contained' onClick={() => void confirmDelivery()} disabled={!deliveryDate || statusSaving}>
             {statusSaving ? <CircularProgress size={16} color='inherit' /> : '确认'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(settleDialogOrder)} onClose={closeSettleDialog} fullWidth maxWidth='xs'>
+        <DialogTitle>结清订单</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1}>
+            <Typography>本次收款：{formatFenCurrency(settleDialogOrder?.dueAmountFen ?? 0)}</Typography>
+            <Typography>结清后欠款：{formatFenCurrency(0)}</Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => closeSettleDialog()} disabled={settleSaving}>取消</Button>
+          <Button variant='contained' onClick={() => void confirmSettle()} disabled={settleSaving || !settleDialogOrder}>
+            {settleSaving ? <CircularProgress size={16} color='inherit' /> : '确认结清'}
           </Button>
         </DialogActions>
       </Dialog>
