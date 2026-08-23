@@ -7,9 +7,39 @@ import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { config as appConfig } from './src/shared/config';
 import { MakerDMG } from '@electron-forge/maker-dmg';
+
+const execFileAsync = promisify(execFile);
+const squirrelVendorDirectory = path.join(os.tmpdir(), 'OrderDeskSquirrelVendor');
+
+async function prepareSquirrelVendor(): Promise<void> {
+  const bundledVendorDirectory = path.resolve(__dirname, 'node_modules/electron-winstaller/vendor');
+  const nugetExecutable = path.resolve(__dirname, 'build-tools/nuget.exe');
+  const rceditExecutable = path.resolve(__dirname, 'build-tools/rcedit.exe');
+  const setupExecutable = path.join(squirrelVendorDirectory, 'Setup.exe');
+  const setupIcon = path.resolve(__dirname, 'assets/icon.ico');
+
+  await fs.access(nugetExecutable);
+  await fs.access(rceditExecutable);
+  await fs.rm(squirrelVendorDirectory, { recursive: true, force: true });
+  await fs.cp(bundledVendorDirectory, squirrelVendorDirectory, { recursive: true });
+  await fs.copyFile(nugetExecutable, path.join(squirrelVendorDirectory, 'nuget.exe'));
+  await fs.copyFile(rceditExecutable, path.join(squirrelVendorDirectory, 'rcedit.exe'));
+
+  // Squirrel's rcedit cannot update Setup.exe after a large embedded zip is added.
+  // Set the icon on the clean template before Squirrel embeds the application.
+  await execFileAsync(path.join(squirrelVendorDirectory, 'rcedit.exe'), [
+    setupExecutable,
+    '--set-icon',
+    setupIcon,
+  ], { windowsHide: true });
+}
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -52,6 +82,7 @@ const config: ForgeConfig = {
       authors: appConfig.build.author,
       description: appConfig.build.description,
       setupIcon: path.join(__dirname, 'assets/icon.ico'),
+      vendorDirectory: squirrelVendorDirectory,
       // The GIF that plays during the background installation
       loadingGif: path.join(__dirname, 'assets/installing.gif'),
       setupExe: appConfig.build.exeSetup,
@@ -81,6 +112,11 @@ const config: ForgeConfig = {
       },
     }),
   ],
+  hooks: {
+    preMake: async () => {
+      await prepareSquirrelVendor();
+    },
+  },
   plugins: [
     new VitePlugin({
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
