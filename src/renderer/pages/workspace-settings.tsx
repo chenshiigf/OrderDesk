@@ -66,7 +66,7 @@ export default function WorkspaceSettings() {
           数据与备份
         </Typography>
         <Typography variant='body2' color='text.secondary' sx={{ mb: 3 }}>
-          Excel 文件仍保存在原位置，订单工作台只保存索引和数据文件位置。
+          Excel 文件仍保存在原位置，Excel订单工作台只保存索引和数据文件位置。
         </Typography>
         {error ? <Alert severity='error' sx={{ mb: 2 }}>{error}</Alert> : null}
         <Stack spacing={2}>

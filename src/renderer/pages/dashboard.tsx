@@ -169,7 +169,7 @@ export default function Dashboard() {
             Dashboard
           </Typography>
           <Typography variant='body1' color='text.secondary'>
-            Welcome back to {company?.name || 'Quanto'}
+            Welcome back to {company?.name || 'Excel订单工作台'}
           </Typography>
         </Box>
 

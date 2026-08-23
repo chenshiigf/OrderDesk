@@ -26,7 +26,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const location = useLocation();
 
   const menuItems = [
-    { text: '订单工作台', icon: <TableView />, path: Routes.Orders },
+    { text: 'Excel订单工作台', icon: <TableView />, path: Routes.Orders },
     { text: '设置', icon: <Settings />, path: Routes.Settings },
   ];
 
@@ -39,7 +39,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
     <Box>
       <Toolbar>
         <Typography variant='h6' noWrap component='div'>
-          订单工作台
+          Excel订单工作台
         </Typography>
       </Toolbar>
       <Divider />

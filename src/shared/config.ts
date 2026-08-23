@@ -1,6 +1,6 @@
 export const config = {
   app: {
-    name: '订单工作台',
+    name: 'Excel订单工作台',
     dataDir: 'Quanto Data',
   },
   company: {
@@ -13,6 +13,6 @@ export const config = {
     author: 'Madhur Goyal',
     description: '本地运行的 Excel 订单工作台',
     executableName: 'orderdesk',
-    exeSetup: 'OrderDesk-Setup.exe',
+    exeSetup: 'Excel订单工作台-Setup.exe',
   },
 };

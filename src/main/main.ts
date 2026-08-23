@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import { config as appConfig } from '@shared/config';
 import {
   closeActiveDb,
   openWorkspaceDatabase,
@@ -38,6 +39,7 @@ const createWindow = () => {
     minWidth: 1024,
     minHeight: 720,
     show: false,
+    title: appConfig.app.name,
     ...(process.platform === 'win32'
       ? { icon: path.resolve(__dirname, '../../assets/icon.ico') }
       : {}),

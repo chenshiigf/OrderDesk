@@ -29,7 +29,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!window.workspaceApi) {
       const unavailable = {
         status: 'error' as const,
-        message: '工作区服务不可用，请重启订单工作台。',
+        message: '工作区服务不可用，请重启 Excel订单工作台。',
       };
       setStartup(unavailable);
       return unavailable;
@@ -56,7 +56,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!window.workspaceApi) {
       const failed = {
         status: 'error' as const,
-        message: '工作区服务不可用，请重启订单工作台。',
+        message: '工作区服务不可用，请重启 Excel订单工作台。',
       };
       setStartup(failed);
       return failed;
@@ -79,7 +79,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!window.workspaceApi) {
       const failed = {
         status: 'error' as const,
-        message: '工作区服务不可用，请重启订单工作台。',
+        message: '工作区服务不可用，请重启 Excel订单工作台。',
       };
       setStartup(failed);
       return failed;
@@ -117,4 +117,3 @@ export function useWorkspace() {
   }
   return context;
 }
-

@@ -27,7 +27,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
           <MenuIcon />
         </IconButton>
         <Typography variant='h6' noWrap component='div' sx={{ flexGrow: 1 }}>
-          订单工作台
+          Excel订单工作台
         </Typography>
       </Toolbar>
     </AppBar>

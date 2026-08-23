@@ -60,7 +60,7 @@ function openDatabase(filePath: string, options?: { fileMustExist?: boolean }) {
 }
 
 const COMPATIBILITY_COMPANY: typeof companiesTable.$inferInsert = {
-  name: '订单工作台',
+  name: 'Excel订单工作台',
   profession: null,
   pan: null,
   gstin: null,
@@ -258,7 +258,7 @@ async function chooseCompanyFile() {
     defaultPath: getDataDirectory(),
     properties: ['openFile'],
     filters: [
-      { name: 'Quanto Company', extensions: ['quanto.db'] },
+      { name: 'Excel订单工作台数据', extensions: ['quanto.db'] },
       { name: 'All Files', extensions: ['*'] },
     ],
   });

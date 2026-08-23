@@ -1,6 +1,6 @@
 {
   "name": "orderdesk",
-  "productName": "订单工作台",
+  "productName": "Excel订单工作台",
   "version": "1.0.0",
   "description": "本地运行的 Excel 订单工作台",
   "main": ".vite/build/main.js",

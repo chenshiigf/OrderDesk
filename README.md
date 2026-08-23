@@ -1,7 +1,7 @@
-# Quanto Professionals
+# Excel订单工作台
 
 <p align="center">
-  <img src="assets/icon.png" alt="Quanto Professionals Logo" width="128" height="128">
+  <img src="assets/icon.png" alt="Excel订单工作台图标" width="128" height="128">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 ## Overview
 
-Quanto Professionals is a desktop invoice management application built specifically for freelancers, consultants, and small service providers in India. It provides comprehensive GST-compliant invoicing with support for CGST, SGST, IGST, and Cess calculations.
+Excel订单工作台 is a local Electron desktop application for managing Excel-based orders and related business workflows.
 
 **Key Highlights:**
 
@@ -91,7 +91,7 @@ Quanto Professionals is a desktop invoice management application built specifica
 ## Screenshots
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="Quanto Professionals Screenshot" width="800">
+  <img src="assets/screenshot.png" alt="Excel订单工作台截图" width="800">
 </p>
 
 ## Installation

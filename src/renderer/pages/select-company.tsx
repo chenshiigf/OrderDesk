@@ -78,7 +78,7 @@ export default function SelectCompany() {
   return (
     <>
       <Box sx={{ p: 3 }}>
-        <Typography variant='h5'>Welcome to Quanto</Typography>
+        <Typography variant='h5'>欢迎使用 Excel订单工作台</Typography>
         <Typography variant='body2' color='text.secondary'>
           Create a new company or load an existing company to get started.
         </Typography>
