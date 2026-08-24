@@ -10,7 +10,10 @@ import {
   buildBackupFilename,
   createNamedDatabaseBackup,
   createSafeDatabaseBackup,
+  deleteDatabaseBackup,
+  getLatestManualDatabaseBackup,
   isValidOrderDeskBackup,
+  listRecentDatabaseBackups,
   restoreDatabaseBackup,
   rotateAutomaticBackups,
 } from '../src/main/database-backup-service.ts';
@@ -89,6 +92,9 @@ test('manual .odbak backup can be reopened and validated as an OrderDesk databas
     new Date(2026, 7, 22, 14, 30, 15)
   );
   assert.match(result.path, /订单工作台-2026-08-22-1430\.odbak$/);
+  const recent = listRecentDatabaseBackups(path.join(directory, 'Backups'));
+  assert.equal(recent[0].path, result.path);
+  assert.equal(recent[0].kind, 'manual');
   assert.equal(isValidOrderDeskBackup(result.path), true);
   assert.doesNotThrow(() => assertValidOrderDeskBackup(result.path));
   const sqlite = new Database(result.path, { readonly: true });
@@ -97,6 +103,186 @@ test('manual .odbak backup can be reopened and validated as an OrderDesk databas
     '翰禾'
   );
   sqlite.close();
+});
+
+test('recent backup list recognizes user-visible names, sorts by time, and limits to five without type priority', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orderdesk-recent-backups-'));
+  const backupDirectory = path.join(directory, 'Backups');
+  fs.mkdirSync(backupDirectory);
+
+  const entries = [
+    {
+      name: '订单工作台-2026-08-01-0900.odbak',
+      size: 1024,
+      time: new Date(2026, 7, 1, 9, 0),
+    },
+    ...Array.from({ length: 6 }, (_, index) => ({
+      name: `orderdesk-abcdef123456-before-restore-2026080${index + 2}-090000.db`,
+      size: 2048 + index,
+      time: new Date(2026, 7, index + 2, 9, 0),
+    })),
+  ];
+  for (const entry of entries) {
+    const filePath = path.join(backupDirectory, entry.name);
+    fs.writeFileSync(filePath, Buffer.alloc(entry.size));
+    fs.utimesSync(filePath, entry.time, entry.time);
+  }
+  fs.writeFileSync(path.join(backupDirectory, 'orderdesk-abcdef123456-auto-2026-08-08.db'), 'auto');
+  fs.writeFileSync(path.join(backupDirectory, 'unrelated.sqlite'), 'other');
+
+  const recent = listRecentDatabaseBackups(backupDirectory);
+  assert.equal(recent.length, 5);
+  assert.equal(recent[0].filename, 'orderdesk-abcdef123456-before-restore-20260807-090000.db');
+  assert.equal(recent.at(-1).filename, 'orderdesk-abcdef123456-before-restore-20260803-090000.db');
+  assert.equal(recent.filter((backup) => backup.kind === 'before-restore').length, 5);
+  assert.equal(recent.some((backup) => backup.kind === 'manual'), false);
+  assert.equal(
+    getLatestManualDatabaseBackup(backupDirectory).sizeBytes,
+    1024
+  );
+  assert.equal(recent.some((backup) => backup.filename.includes('-auto-')), false);
+  assert.equal(recent.some((backup) => backup.filename === 'unrelated.sqlite'), false);
+});
+
+test('empty or missing backup directory returns an empty recent backup list', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orderdesk-empty-backups-'));
+  const emptyDirectory = path.join(directory, 'empty');
+  fs.mkdirSync(emptyDirectory);
+  assert.deepEqual(listRecentDatabaseBackups(emptyDirectory), []);
+  assert.deepEqual(
+    listRecentDatabaseBackups(path.join(directory, 'missing')),
+    []
+  );
+});
+
+test('unreadable backup directory reports a recoverable listing error', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orderdesk-invalid-backups-'));
+  const filePath = path.join(directory, 'not-a-directory');
+  fs.writeFileSync(filePath, 'not a directory');
+  assert.throws(() => listRecentDatabaseBackups(filePath), /备份目录/);
+});
+
+test('deletes a manual backup and refreshes the latest manual backup result', async () => {
+  const { directory, sourcePath } = makeOrderDeskDatabase();
+  const backupDirectory = path.join(directory, 'Backups');
+  const older = await createNamedDatabaseBackup(
+    sourcePath,
+    backupDirectory,
+    'manual',
+    new Date(2026, 7, 1, 9, 0)
+  );
+  const newer = await createNamedDatabaseBackup(
+    sourcePath,
+    backupDirectory,
+    'manual',
+    new Date(2026, 7, 2, 9, 0)
+  );
+
+  const deleted = deleteDatabaseBackup(older.path, backupDirectory, sourcePath);
+  assert.equal(deleted.kind, 'manual');
+  assert.equal(fs.existsSync(older.path), false);
+  assert.deepEqual(
+    listRecentDatabaseBackups(backupDirectory).map((backup) => backup.path),
+    [newer.path]
+  );
+});
+
+test('deletes a before-restore backup without changing other files', async () => {
+  const { directory, sourcePath } = makeOrderDeskDatabase();
+  const backupDirectory = path.join(directory, 'Backups');
+  const beforeRestore = await createNamedDatabaseBackup(
+    sourcePath,
+    backupDirectory,
+    'before-restore',
+    new Date(2026, 7, 2, 9, 0)
+  );
+  const unrelatedPath = path.join(backupDirectory, 'unrelated.db');
+  fs.writeFileSync(unrelatedPath, 'keep');
+
+  const deleted = deleteDatabaseBackup(
+    beforeRestore.path,
+    backupDirectory,
+    sourcePath
+  );
+  assert.equal(deleted.kind, 'before-restore');
+  assert.equal(fs.existsSync(beforeRestore.path), false);
+  assert.equal(fs.existsSync(unrelatedPath), true);
+});
+
+test('deleting a missing, escaped, unrelated, or active file fails safely', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orderdesk-delete-backup-'));
+  const backupDirectory = path.join(directory, 'Backups');
+  fs.mkdirSync(backupDirectory);
+  const activePath = path.join(backupDirectory, '订单工作台-2026-08-03-0900.odbak');
+  fs.writeFileSync(activePath, 'active');
+
+  assert.throws(
+    () =>
+      deleteDatabaseBackup(
+        path.join(backupDirectory, '订单工作台-2026-08-03-1000.odbak'),
+        backupDirectory,
+        activePath
+      ),
+    /不存在/
+  );
+
+  const outsidePath = path.join(directory, 'outside.odbak');
+  fs.writeFileSync(outsidePath, 'outside');
+  const escapedPath = `${backupDirectory}${path.sep}..${path.sep}outside.odbak`;
+  assert.throws(
+    () =>
+      deleteDatabaseBackup(
+        escapedPath,
+        backupDirectory,
+        activePath
+      ),
+    /备份目录/
+  );
+  assert.equal(fs.existsSync(outsidePath), true);
+
+  const unrelatedPath = path.join(backupDirectory, 'unrelated.db');
+  fs.writeFileSync(unrelatedPath, 'unrelated');
+  assert.throws(
+    () => deleteDatabaseBackup(unrelatedPath, backupDirectory, activePath),
+    /手动备份或恢复前保护/
+  );
+  assert.equal(fs.existsSync(unrelatedPath), true);
+
+  const excelPath = path.join(backupDirectory, '订单原件.xlsx');
+  fs.writeFileSync(excelPath, 'excel');
+  assert.throws(
+    () => deleteDatabaseBackup(excelPath, backupDirectory, activePath),
+    /手动备份或恢复前保护/
+  );
+  assert.equal(fs.existsSync(excelPath), true);
+
+  assert.throws(
+    () => deleteDatabaseBackup(activePath, backupDirectory, activePath),
+    /当前正在使用/
+  );
+  assert.equal(fs.existsSync(activePath), true);
+});
+
+test('after all manual backups are deleted, before-restore does not count as manual', async () => {
+  const { directory, sourcePath } = makeOrderDeskDatabase();
+  const backupDirectory = path.join(directory, 'Backups');
+  const manual = await createNamedDatabaseBackup(
+    sourcePath,
+    backupDirectory,
+    'manual',
+    new Date(2026, 7, 3, 9, 0)
+  );
+  const beforeRestore = await createNamedDatabaseBackup(
+    sourcePath,
+    backupDirectory,
+    'before-restore',
+    new Date(2026, 7, 3, 10, 0)
+  );
+
+  deleteDatabaseBackup(manual.path, backupDirectory, sourcePath);
+  const recent = listRecentDatabaseBackups(backupDirectory);
+  assert.deepEqual(recent.map((backup) => backup.path), [beforeRestore.path]);
+  assert.equal(recent.some((backup) => backup.kind === 'manual'), false);
 });
 
 test('SQLite backup can be reopened, integrity-checked, and retains order data', async () => {

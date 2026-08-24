@@ -652,6 +652,34 @@ const workspaceApi = {
       databaseId: string;
       kind: 'manual';
     }>,
+  listRecentBackups: () =>
+    ipcRenderer.invoke(WorkspaceIpcChannel.ListRecentBackups) as Promise<
+      {
+        backups: Array<{
+          path: string;
+          filename: string;
+          createdAt: number;
+          sizeBytes: number;
+          kind: 'manual' | 'before-restore';
+        }>;
+        latestManualBackup: {
+          path: string;
+          filename: string;
+          createdAt: number;
+          sizeBytes: number;
+          kind: 'manual';
+        } | null;
+      }
+    >,
+  deleteBackup: (backupPath: string) =>
+    ipcRenderer.invoke(
+      WorkspaceIpcChannel.DeleteBackup,
+      backupPath
+    ) as Promise<{
+      path: string;
+      filename: string;
+      kind: 'manual' | 'before-restore';
+    }>,
   openBackupFolder: () =>
     ipcRenderer.invoke(WorkspaceIpcChannel.OpenBackupFolder) as Promise<{
       opened: true;

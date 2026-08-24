@@ -4,7 +4,10 @@ import type { WorkspaceBootstrap } from './workspace-bootstrap';
 import {
   assertValidOrderDeskBackup,
   createNamedDatabaseBackup,
+  deleteDatabaseBackup,
   getBackupDirectory,
+  getLatestManualDatabaseBackup,
+  listRecentDatabaseBackups,
   restoreDatabaseBackup,
 } from './database-backup-service';
 import { closeActiveDb, openWorkspaceDatabase } from './company-manager';
@@ -140,6 +143,41 @@ export function registerWorkspaceHandlers() {
       throw new Error(formatIpcError(error));
     }
   });
+
+  ipcMain.handle(WorkspaceIpcChannel.ListRecentBackups, async () => {
+    try {
+      const backupDirectory = requireRuntime().backupDirectory;
+      return {
+        backups: listRecentDatabaseBackups(backupDirectory),
+        latestManualBackup: getLatestManualDatabaseBackup(backupDirectory),
+      };
+    } catch (error) {
+      throw new Error(formatIpcError(error));
+    }
+  });
+
+  ipcMain.handle(
+    WorkspaceIpcChannel.DeleteBackup,
+    async (_event, backupPath: string) => {
+      try {
+        if (typeof backupPath !== 'string' || backupPath.trim().length === 0) {
+          throw new Error('备份文件路径无效。');
+        }
+        const currentRuntime = requireRuntime();
+        const state = currentRuntime.bootstrap.getState();
+        if (state.status !== 'ready' || !state.path) {
+          throw new Error('当前没有已打开的数据文件。');
+        }
+        return deleteDatabaseBackup(
+          backupPath,
+          currentRuntime.backupDirectory,
+          state.path
+        );
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
 
   ipcMain.handle(WorkspaceIpcChannel.OpenBackupFolder, async () => {
     try {

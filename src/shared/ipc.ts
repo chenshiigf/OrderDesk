@@ -148,6 +148,8 @@ export enum WorkspaceIpcChannel {
   ChooseDatabase = 'workspace:choose-database',
   GetInfo = 'workspace:get-info',
   ManualBackup = 'workspace:manual-backup',
+  ListRecentBackups = 'workspace:list-recent-backups',
+  DeleteBackup = 'workspace:delete-backup',
   OpenBackupFolder = 'workspace:open-backup-folder',
   ChooseRestoreBackup = 'workspace:choose-restore-backup',
   RestoreBackup = 'workspace:restore-backup',

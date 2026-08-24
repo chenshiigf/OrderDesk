@@ -9,6 +9,16 @@ export type BackupKind =
   | 'manual'
   | 'before-restore';
 
+export type UserVisibleBackupKind = 'manual' | 'before-restore';
+
+export interface RecentDatabaseBackup {
+  path: string;
+  filename: string;
+  createdAt: number;
+  sizeBytes: number;
+  kind: UserVisibleBackupKind;
+}
+
 export interface DatabaseBackupResult {
   path: string;
   databaseId: string;
@@ -203,6 +213,170 @@ export async function createNamedDatabaseBackup(
     buildBackupFilename(sourcePath, kind, now)
   );
   return createSafeDatabaseBackup(sourcePath, destinationPath, kind);
+}
+
+function identifyUserVisibleBackup(filename: string): UserVisibleBackupKind | null {
+  if (
+    /^订单工作台-\d{4}-\d{2}-\d{2}-\d{4}(?:-\d+)?\.odbak$/i.test(
+      filename
+    )
+  ) {
+    return 'manual';
+  }
+  if (
+    /^orderdesk-[a-f0-9]{12}-before-restore-\d{8}-\d{6}(?:-\d+)?\.db$/i.test(
+      filename
+    )
+  ) {
+    return 'before-restore';
+  }
+  return null;
+}
+
+export function listRecentDatabaseBackups(
+  backupDirectory: string,
+  limit = 5
+): RecentDatabaseBackup[] {
+  if (!fs.existsSync(backupDirectory)) {
+    return [];
+  }
+  try {
+    if (!fs.statSync(backupDirectory).isDirectory()) {
+      throw new Error('备份目录不可读取。');
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === '备份目录不可读取。') {
+      throw error;
+    }
+    throw new Error('无法读取备份目录。');
+  }
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(backupDirectory, { withFileTypes: true });
+  } catch {
+    throw new Error('无法读取备份目录。');
+  }
+
+  const candidates: RecentDatabaseBackup[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const kind = identifyUserVisibleBackup(entry.name);
+    if (!kind) {
+      continue;
+    }
+    const filePath = path.join(backupDirectory, entry.name);
+    try {
+      const stats = fs.statSync(filePath);
+      if (!stats.isFile()) {
+        continue;
+      }
+      candidates.push({
+        path: filePath,
+        filename: entry.name,
+        createdAt: stats.mtimeMs,
+        sizeBytes: stats.size,
+        kind,
+      });
+    } catch {
+      // A backup may disappear while the directory is being inspected.
+    }
+  }
+
+  candidates.sort(
+    (left, right) =>
+      right.createdAt - left.createdAt ||
+      right.filename.localeCompare(left.filename)
+  );
+  const maxItems = Math.max(0, Math.floor(limit));
+  if (maxItems === 0 || candidates.length === 0) {
+    return [];
+  }
+  return candidates.slice(0, maxItems);
+}
+
+export function getLatestManualDatabaseBackup(
+  backupDirectory: string
+): RecentDatabaseBackup | null {
+  return (
+    listRecentDatabaseBackups(backupDirectory, Number.MAX_SAFE_INTEGER).find(
+      (backup) => backup.kind === 'manual'
+    ) ?? null
+  );
+}
+
+function isPathInsideDirectory(filePath: string, directoryPath: string) {
+  const relativePath = path.relative(directoryPath, filePath);
+  return (
+    relativePath.length > 0 &&
+    relativePath !== '..' &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  );
+}
+
+export interface DeleteDatabaseBackupResult {
+  path: string;
+  filename: string;
+  kind: UserVisibleBackupKind;
+}
+
+export function deleteDatabaseBackup(
+  backupPath: string,
+  backupDirectory: string,
+  activeDatabasePath: string
+): DeleteDatabaseBackupResult {
+  let backupDirectoryRealPath: string;
+  let requestedRealPath: string;
+  try {
+    backupDirectoryRealPath = fs.realpathSync(backupDirectory);
+    requestedRealPath = fs.realpathSync(backupPath);
+  } catch {
+    throw new Error('备份文件不存在或备份目录不可读取。');
+  }
+
+  if (!fs.statSync(backupDirectoryRealPath).isDirectory()) {
+    throw new Error('备份目录不可读取。');
+  }
+
+  const resolvedBackupDirectory = path.resolve(backupDirectory);
+  const resolvedBackupPath = path.resolve(backupPath);
+  if (
+    !isPathInsideDirectory(resolvedBackupPath, resolvedBackupDirectory) ||
+    !isPathInsideDirectory(requestedRealPath, backupDirectoryRealPath)
+  ) {
+    throw new Error('只能删除备份目录中的备份文件。');
+  }
+
+  const requestedStats = fs.lstatSync(backupPath);
+  if (!requestedStats.isFile() || requestedStats.isSymbolicLink()) {
+    throw new Error('只能删除备份目录中的普通备份文件。');
+  }
+
+  const filename = path.basename(backupPath);
+  const kind = identifyUserVisibleBackup(filename);
+  if (!kind) {
+    throw new Error('只能删除手动备份或恢复前保护文件。');
+  }
+
+  let activeDatabaseRealPath: string | null = null;
+  try {
+    activeDatabaseRealPath = fs.realpathSync(activeDatabasePath);
+  } catch {
+    // The active database check below still compares normalized paths when
+    // the current database has disappeared during shutdown or recovery.
+  }
+  if (
+    resolvedBackupPath === path.resolve(activeDatabasePath) ||
+    (activeDatabaseRealPath && requestedRealPath === activeDatabaseRealPath)
+  ) {
+    throw new Error('不能删除当前正在使用的数据文件。');
+  }
+
+  fs.unlinkSync(backupPath);
+  return { path: backupPath, filename, kind };
 }
 
 export interface DatabaseRestoreResult {

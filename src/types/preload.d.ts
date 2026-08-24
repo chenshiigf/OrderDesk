@@ -279,6 +279,29 @@ declare global {
         databaseId: string;
         kind: 'manual';
       }>;
+      listRecentBackups(): Promise<
+        {
+          backups: Array<{
+            path: string;
+            filename: string;
+            createdAt: number;
+            sizeBytes: number;
+            kind: 'manual' | 'before-restore';
+          }>;
+          latestManualBackup: {
+            path: string;
+            filename: string;
+            createdAt: number;
+            sizeBytes: number;
+            kind: 'manual';
+          } | null;
+        }
+      >;
+      deleteBackup(backupPath: string): Promise<{
+        path: string;
+        filename: string;
+        kind: 'manual' | 'before-restore';
+      }>;
       openBackupFolder(): Promise<{ opened: true; path: string }>;
       chooseRestoreBackup(): Promise<
         | { cancelled: true }

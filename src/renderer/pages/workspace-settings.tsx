@@ -1,5 +1,6 @@
 import {
   Alert,
+  Box,
   Button,
   Card,
   Divider,
@@ -12,22 +13,102 @@ import {
   Typography,
 } from '@mui/material';
 import { Backup, FolderOpen, Restore } from '@mui/icons-material';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNotification } from '@/providers/notification';
+
+type RecentBackup = {
+  path: string;
+  filename: string;
+  createdAt: number;
+  sizeBytes: number;
+  kind: 'manual' | 'before-restore';
+};
+
+const backupKindLabels: Record<RecentBackup['kind'], string> = {
+  manual: '手动备份',
+  'before-restore': '恢复前保护',
+};
+
+function padTimePart(value: number) {
+  return String(value).padStart(2, '0');
+}
+
+function isSameLocalDate(left: Date, right: Date) {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+function formatBackupTime(createdAt: number) {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return '时间未知';
+  }
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const time = `${padTimePart(date.getHours())}:${padTimePart(date.getMinutes())}`;
+  if (isSameLocalDate(date, now)) {
+    return `今天 ${time}`;
+  }
+  if (isSameLocalDate(date, yesterday)) {
+    return `昨天 ${time}`;
+  }
+  return `${date.getFullYear()}-${padTimePart(date.getMonth() + 1)}-${padTimePart(
+    date.getDate()
+  )} ${time}`;
+}
+
+function formatBackupSize(sizeBytes: number) {
+  if (sizeBytes < 1024) {
+    return `${sizeBytes} B`;
+  }
+  if (sizeBytes < 1024 * 1024) {
+    return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export default function WorkspaceSettings() {
   const { showError, showSuccess } = useNotification();
   const [dataPath, setDataPath] = useState('');
   const [backupPath, setBackupPath] = useState('');
+  const [recentBackups, setRecentBackups] = useState<RecentBackup[]>([]);
+  const [latestManualBackup, setLatestManualBackup] = useState<RecentBackup | null>(null);
+  const [isLoadingRecentBackups, setIsLoadingRecentBackups] = useState(false);
+  const [recentBackupsError, setRecentBackupsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [restoreCandidate, setRestoreCandidate] = useState<string | null>(null);
   const [isChoosingRestore, setIsChoosingRestore] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [deleteCandidate, setDeleteCandidate] = useState<RecentBackup | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<{
     severity: 'info' | 'success';
     message: string;
   } | null>(null);
+
+  const loadRecentBackups = useCallback(async () => {
+    if (!window.workspaceApi) return;
+    setIsLoadingRecentBackups(true);
+    try {
+      const result = await window.workspaceApi.listRecentBackups();
+      setRecentBackups(result.backups);
+      setLatestManualBackup(result.latestManualBackup);
+      setRecentBackupsError(null);
+    } catch (loadError) {
+      setRecentBackups([]);
+      setLatestManualBackup(null);
+      setRecentBackupsError(
+        loadError instanceof Error ? loadError.message : '无法读取最近备份。'
+      );
+    } finally {
+      setIsLoadingRecentBackups(false);
+    }
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -40,7 +121,8 @@ export default function WorkspaceSettings() {
         setError(loadError instanceof Error ? loadError.message : '无法读取数据位置。');
       }
     })();
-  }, []);
+    void loadRecentBackups();
+  }, [loadRecentBackups]);
 
   const handleBackup = async () => {
     if (!window.workspaceApi) return;
@@ -49,6 +131,7 @@ export default function WorkspaceSettings() {
     try {
       const result = await window.workspaceApi.manualBackup();
       showSuccess(`备份已完成：${result.path}`);
+      await loadRecentBackups();
     } catch (backupError) {
       const message = backupError instanceof Error ? backupError.message : '备份失败。';
       setError(message);
@@ -93,6 +176,41 @@ export default function WorkspaceSettings() {
     setRestoreCandidate(null);
   };
 
+  const handleRecentRestore = (backup: RecentBackup) => {
+    setError(null);
+    setRestoreNotice(null);
+    setRestoreCandidate(backup.path);
+  };
+
+  const handleDeleteRequest = (backup: RecentBackup) => {
+    setError(null);
+    setDeleteCandidate(backup);
+  };
+
+  const handleCancelDelete = () => {
+    if (isDeleting) return;
+    setDeleteCandidate(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!window.workspaceApi || !deleteCandidate) return;
+    const candidate = deleteCandidate;
+    setIsDeleting(true);
+    setError(null);
+    try {
+      await window.workspaceApi.deleteBackup(candidate.path);
+      showSuccess(`备份已删除：${candidate.filename}`);
+      setDeleteCandidate(null);
+      await loadRecentBackups();
+    } catch (deleteError) {
+      const message = deleteError instanceof Error ? deleteError.message : '删除备份失败。';
+      setError(message);
+      showError(message);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const handleConfirmRestore = async () => {
     if (!window.workspaceApi || !restoreCandidate) return;
     setIsRestoring(true);
@@ -132,6 +250,23 @@ export default function WorkspaceSettings() {
             {restoreNotice.message}
           </Alert>
         ) : null}
+        {recentBackupsError ? (
+          <Alert severity='warning' sx={{ mb: 2 }}>
+            {recentBackupsError}仍可使用“从文件恢复”。
+          </Alert>
+        ) : isLoadingRecentBackups ? (
+          <Alert severity='info' sx={{ mb: 2 }}>
+            正在读取最近备份……
+          </Alert>
+        ) : latestManualBackup ? (
+          <Alert severity='success' sx={{ mb: 2 }}>
+            已备份，最近手动备份：{formatBackupTime(latestManualBackup.createdAt)}
+          </Alert>
+        ) : (
+          <Alert severity='info' sx={{ mb: 2 }}>
+            尚未手动备份
+          </Alert>
+        )}
         <Stack spacing={2}>
           <TextField label='当前数据文件' value={dataPath} fullWidth InputProps={{ readOnly: true }} />
           <TextField label='备份文件夹' value={backupPath} fullWidth InputProps={{ readOnly: true }} />
@@ -144,7 +279,7 @@ export default function WorkspaceSettings() {
             onClick={() => void handleBackup()}
             loading={isBackingUp}
           >
-            立即备份
+            {isBackingUp ? '正在备份…' : '立即备份'}
           </Button>
           <Button startIcon={<FolderOpen />} variant='outlined' onClick={() => void handleOpenBackupFolder()}>
             打开备份文件夹
@@ -155,9 +290,98 @@ export default function WorkspaceSettings() {
             onClick={() => void handleChooseRestore()}
             loading={isChoosingRestore}
           >
-            恢复备份
+            从文件恢复
           </Button>
         </Stack>
+
+        <Divider sx={{ my: 3 }} />
+        <Stack
+          direction='row'
+          alignItems='baseline'
+          justifyContent='space-between'
+          spacing={2}
+          sx={{ mb: 1 }}
+        >
+          <Typography variant='h6'>最近备份</Typography>
+          <Typography variant='caption' color='text.secondary'>
+            显示最近 5 条可恢复备份
+          </Typography>
+        </Stack>
+        {recentBackups.length === 0 ? (
+          <Typography variant='body2' color='text.secondary'>
+            暂无可显示的备份。
+          </Typography>
+        ) : (
+          <Box
+            sx={{
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflow: 'hidden',
+            }}
+          >
+            {recentBackups.map((backup) => (
+              <Stack
+                key={backup.path}
+                direction={{ xs: 'column', sm: 'row' }}
+                alignItems={{ xs: 'stretch', sm: 'center' }}
+                spacing={{ xs: 1, sm: 2 }}
+                sx={{
+                  p: 1.5,
+                  '& + &': { borderTop: 1, borderColor: 'divider' },
+                }}
+              >
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant='body2' fontWeight='medium'>
+                    {formatBackupTime(backup.createdAt)}
+                  </Typography>
+                  <Typography
+                    variant='caption'
+                    color='text.secondary'
+                    sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
+                    {backup.filename}
+                  </Typography>
+                </Box>
+                <Typography
+                  variant='body2'
+                  color={backup.kind === 'manual' ? 'text.primary' : 'warning.dark'}
+                  sx={{ minWidth: 88 }}
+                >
+                  {backupKindLabels[backup.kind]}
+                </Typography>
+                <Typography
+                  variant='body2'
+                  color='text.secondary'
+                  sx={{ minWidth: 70, fontFamily: 'monospace' }}
+                >
+                  {formatBackupSize(backup.sizeBytes)}
+                </Typography>
+                <Button
+                  size='small'
+                  variant='outlined'
+                  startIcon={<Restore />}
+                  sx={{ minWidth: 0 }}
+                  onClick={() => handleRecentRestore(backup)}
+                >
+                  恢复
+                </Button>
+                <Button
+                  size='small'
+                  variant='text'
+                  color='error'
+                  sx={{ minWidth: 0 }}
+                  onClick={() => handleDeleteRequest(backup)}
+                >
+                  删除
+                </Button>
+              </Stack>
+            ))}
+          </Box>
+        )}
+        <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 1.5 }}>
+          恢复前会自动创建当前数据的安全备份；原始 Excel 文件不会被修改。
+        </Typography>
       </Card>
 
       <Dialog
@@ -189,6 +413,39 @@ export default function WorkspaceSettings() {
             loading={isRestoring}
           >
             确认恢复
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={deleteCandidate !== null}
+        onClose={handleCancelDelete}
+        fullWidth
+        maxWidth='sm'
+      >
+        <DialogTitle>确认删除备份</DialogTitle>
+        <DialogContent>
+          <Typography>确定删除这个备份吗？</Typography>
+          {deleteCandidate ? (
+            <Typography variant='body2' color='text.secondary' sx={{ mt: 1.5 }}>
+              {formatBackupTime(deleteCandidate.createdAt)} · {backupKindLabels[deleteCandidate.kind]}
+            </Typography>
+          ) : null}
+          <Typography variant='body2' color='text.secondary' sx={{ mt: 1.5 }}>
+            删除后无法通过工作台恢复该备份。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleCancelDelete} disabled={isDeleting}>
+            取消
+          </Button>
+          <Button
+            onClick={() => void handleConfirmDelete()}
+            variant='contained'
+            color='error'
+            loading={isDeleting}
+          >
+            删除
           </Button>
         </DialogActions>
       </Dialog>
