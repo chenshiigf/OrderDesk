@@ -393,10 +393,16 @@ test('删除订单时流水和状态历史级联删除，foreign_keys 实际开�
   try {
     assert.equal(sqlite.pragma('foreign_keys', { simple: true }), 1);
     const created = createOrder(db, orderInput());
+    const other = createOrder(db, orderInput({ customerName: '其它订单' }));
     recordOrderTransaction(db, {
       orderId: created.order.id,
       type: 'PAYMENT',
       amountFen: 1,
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'DEDUCTION',
+      amountFen: 2,
     });
     assert.equal(
       sqlite
@@ -405,6 +411,10 @@ test('删除订单时流水和状态历史级联删除，foreign_keys 实际开�
       1
     );
     deleteOrder(db, created.order.id);
+    assert.equal(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM orders WHERE id = ?').get(created.order.id).count,
+      0
+    );
     assert.equal(
       sqlite
         .prepare('SELECT COUNT(*) AS count FROM order_transactions WHERE order_id = ?')
@@ -416,6 +426,63 @@ test('删除订单时流水和状态历史级联删除，foreign_keys 实际开�
         .prepare('SELECT COUNT(*) AS count FROM order_status_history WHERE order_id = ?')
         .get(created.order.id).count,
       0
+    );
+    assert.equal(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM orders WHERE id = ?').get(other.order.id).count,
+      1
+    );
+    assert.equal(
+      sqlite
+        .prepare('SELECT COUNT(*) AS count FROM order_status_history WHERE order_id = ?')
+        .get(other.order.id).count,
+      1
+    );
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('删除订单级联失败时保持订单、流水和状态历史不变', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrder(db, orderInput());
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'PAYMENT',
+      amountFen: 1,
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'DEDUCTION',
+      amountFen: 2,
+    });
+    sqlite.exec(`
+      CREATE TRIGGER fail_order_transaction_delete
+      BEFORE DELETE ON order_transactions
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated order deletion failure');
+      END;
+    `);
+
+    assert.throws(
+      () => deleteOrder(db, created.order.id),
+      /simulated order deletion failure/
+    );
+    assert.equal(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM orders WHERE id = ?').get(created.order.id).count,
+      1
+    );
+    assert.equal(
+      sqlite
+        .prepare('SELECT COUNT(*) AS count FROM order_transactions WHERE order_id = ?')
+        .get(created.order.id).count,
+      2
+    );
+    assert.equal(
+      sqlite
+        .prepare('SELECT COUNT(*) AS count FROM order_status_history WHERE order_id = ?')
+        .get(created.order.id).count,
+      1
     );
   } finally {
     closeTestDatabase(sqlite);

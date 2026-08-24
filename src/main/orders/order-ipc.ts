@@ -4,6 +4,7 @@ import type {
   ConfirmOrderDeliveryRequest,
   ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderRequest,
   DeleteOrderTransactionRequest,
   OrderListFilters,
   PreviewOrderExcelSyncRequest,
@@ -17,6 +18,7 @@ import {
   createOrderFromPreview,
   confirmOrderDelivery,
   confirmOrderExcelSync,
+  deleteOrder,
   deleteOrderTransaction,
   getOrder,
   listOrders,
@@ -60,6 +62,19 @@ export function registerOrderHandlers() {
       throw new Error(formatIpcError(error));
     }
   });
+
+  ipcMain.handle(
+    OrderIpcChannel.Delete,
+    async (_event, payload: DeleteOrderRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        return deleteOrder(getActiveDb(), orderId);
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
 
   ipcMain.handle(
     OrderIpcChannel.CreateFromPreview,

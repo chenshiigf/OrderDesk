@@ -103,6 +103,7 @@ import type {
   ConfirmOrderDeliveryRequest,
   ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderRequest,
   DeleteOrderTransactionRequest,
   OrderDetailsView,
   OrderListFilters,
@@ -604,6 +605,8 @@ const orderApi = {
       OrderIpcChannel.CreateFromPreview,
       payload
     ) as Promise<OrderSnapshotView>,
+  deleteOrder: (payload: DeleteOrderRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.Delete, payload) as Promise<{ deleted: true }>,
   updateNote: (payload: UpdateOrderNoteRequest) =>
     ipcRenderer.invoke(OrderIpcChannel.UpdateNote, payload) as Promise<OrderDetailsView>,
   updateStatus: (payload: UpdateOrderStatusRequest) =>

@@ -162,6 +162,11 @@ export default function OrderWorkbench() {
   const [flowLoading, setFlowLoading] = useState(false);
   const [deleteTransactionTarget, setDeleteTransactionTarget] = useState<OrderDetailsView['transactions'][number] | null>(null);
   const [deletingTransaction, setDeletingTransaction] = useState(false);
+  const [deleteOrderTarget, setDeleteOrderTarget] = useState<{
+    order: OrderListItem;
+    transactionCount: number;
+  } | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState(false);
   const [syncLoadingId, setSyncLoadingId] = useState<number | null>(null);
   const [syncPreview, setSyncPreview] = useState<{ order: OrderListItem; preview: ExcelResyncPreview } | null>(null);
   const [syncConfirming, setSyncConfirming] = useState(false);
@@ -480,6 +485,36 @@ export default function OrderWorkbench() {
       showError(deleteError instanceof Error ? deleteError.message : '资金流水删除失败');
     } finally {
       setDeletingTransaction(false);
+    }
+  };
+
+  const openDeleteOrder = async (order: OrderListItem) => {
+    setTransactionMenuAnchor(null);
+    setTransactionMenuOrder(null);
+    if (!window.orderApi) return;
+    try {
+      const details = await window.orderApi.getOrder(order.id);
+      setDeleteOrderTarget({
+        order,
+        transactionCount: details.transactions.length,
+      });
+    } catch (orderError) {
+      showError(orderError instanceof Error ? orderError.message : '订单信息加载失败');
+    }
+  };
+
+  const confirmDeleteOrder = async () => {
+    if (!deleteOrderTarget || !window.orderApi) return;
+    setDeletingOrder(true);
+    try {
+      await window.orderApi.deleteOrder({ orderId: deleteOrderTarget.order.id });
+      showSuccess('订单已删除');
+      setDeleteOrderTarget(null);
+      await loadOrders();
+    } catch (orderError) {
+      showError(orderError instanceof Error ? orderError.message : '订单删除失败');
+    } finally {
+      setDeletingOrder(false);
     }
   };
 
@@ -852,7 +887,7 @@ export default function OrderWorkbench() {
                         {order.dueAmountFen > 0 ? '结清' : '已结清'}
                       </Button>
                       <Button
-                        aria-label='资金操作选项'
+                              aria-label='订单操作选项'
                         onClick={(event) => {
                           setTransactionMenuAnchor(event.currentTarget);
                           setTransactionMenuOrder(order);
@@ -895,6 +930,13 @@ export default function OrderWorkbench() {
         </MenuItem>
         <MenuItem onClick={() => transactionMenuOrder && openTransactionDialog(transactionMenuOrder, 'DEDUCTION')}>
           扣款
+        </MenuItem>
+        <Divider />
+        <MenuItem
+          onClick={() => transactionMenuOrder && void openDeleteOrder(transactionMenuOrder)}
+          sx={{ color: 'error.main' }}
+        >
+          删除订单
         </MenuItem>
       </Menu>
 
@@ -1032,6 +1074,44 @@ export default function OrderWorkbench() {
           <Button onClick={() => setDeleteTransactionTarget(null)} disabled={deletingTransaction}>取消</Button>
           <Button color='error' variant='contained' onClick={() => void confirmDeleteTransaction()} disabled={deletingTransaction}>
             {deletingTransaction ? <CircularProgress size={16} color='inherit' /> : '删除'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteOrderTarget)}
+        onClose={() => !deletingOrder && setDeleteOrderTarget(null)}
+        fullWidth
+        maxWidth='xs'
+      >
+        <DialogTitle>删除订单</DialogTitle>
+        <DialogContent dividers>
+          {deleteOrderTarget && (
+            <Stack spacing={1}>
+              <Typography>确定删除这张订单吗？</Typography>
+              <Typography variant='body2'>客户：{deleteOrderTarget.order.customerName}</Typography>
+              <Typography variant='body2'>订单日期：{deleteOrderTarget.order.orderDate}</Typography>
+              {deleteOrderTarget.transactionCount > 0 && (
+                <Alert severity='warning'>
+                  此订单包含 {deleteOrderTarget.transactionCount} 条收款/扣款记录。
+                  删除订单将同时删除这些工作台记录。
+                </Alert>
+              )}
+              <Typography variant='body2' color='text.secondary'>
+                删除后，工作台中的订单记录和相关历史数据将被删除。原始 Excel 文件不会被删除。
+              </Typography>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteOrderTarget(null)} disabled={deletingOrder}>取消</Button>
+          <Button
+            color='error'
+            variant='contained'
+            onClick={() => void confirmDeleteOrder()}
+            disabled={deletingOrder}
+          >
+            {deletingOrder ? <CircularProgress size={16} color='inherit' /> : '删除订单'}
           </Button>
         </DialogActions>
       </Dialog>

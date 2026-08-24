@@ -118,6 +118,10 @@ export interface CreateOrderFromPreviewRequest {
   note?: string | null;
 }
 
+export interface DeleteOrderRequest {
+  orderId: number;
+}
+
 export interface UpdateOrderNoteRequest {
   orderId: number;
   note: string | null;

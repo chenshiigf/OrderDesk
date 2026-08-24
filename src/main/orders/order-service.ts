@@ -4,6 +4,7 @@ import type { OrderDatabase, OrderSnapshot } from './order-core.ts';
 import {
   confirmOrderDelivery as confirmOrderDeliveryCore,
   createOrder,
+  deleteOrder as deleteOrderCore,
   deleteOrderTransaction as deleteOrderTransactionCore,
   getOrderSnapshot,
   isOrderExcelPathKeyUsed,
@@ -354,6 +355,11 @@ export function deleteOrderTransaction(
 ) {
   const snapshot = deleteOrderTransactionCore(db, transactionId);
   return getOrder(db, snapshot.order.id, today);
+}
+
+export function deleteOrder(db: OrderDatabase, orderId: number) {
+  deleteOrderCore(db, orderId);
+  return { deleted: true as const };
 }
 
 function orderPreviewFields(order: typeof ordersTable.$inferSelect): ExcelOrderPreviewFields {

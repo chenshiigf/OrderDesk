@@ -14,6 +14,7 @@ import {
 import { parseExcelOrderPreview } from '../src/main/excel-parser.ts';
 import {
   createOrderFromPreview,
+  deleteOrder,
   listOrders,
   relocateOrderExcelFile,
   updateOrderNote,
@@ -574,6 +575,57 @@ test('Order service 拒绝带解析错误或重复 Excel 路径的创建', async
     );
     createOrderFromPreview(db, previewFor());
     assert.throws(() => createOrderFromPreview(db, previewFor()), /excel path/i);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('Order service 删除订单时保留原始 Excel 并清理关联工作台数据', () => {
+  const { db, sqlite } = openTestDatabase();
+  const excelPath = path.join(tempDir, 'delete-order-original.xlsx');
+  const excelContents = 'original Excel placeholder';
+  fs.writeFileSync(excelPath, excelContents);
+  try {
+    const created = createOrder(db, {
+      customerName: '待删除客户',
+      orderDate: '2026-08-23',
+      totalBoxes: 2,
+      totalAmountFen: 555_500,
+      note: '待删除备注',
+      excelPath,
+      excelFilename: path.basename(excelPath),
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'PAYMENT',
+      amountFen: 100,
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'DEDUCTION',
+      amountFen: 50,
+    });
+
+    const result = deleteOrder(db, created.order.id);
+    assert.deepEqual(result, { deleted: true });
+    assert.equal(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM orders WHERE id = ?').get(created.order.id).count,
+      0
+    );
+    assert.equal(
+      sqlite
+        .prepare('SELECT COUNT(*) AS count FROM order_transactions WHERE order_id = ?')
+        .get(created.order.id).count,
+      0
+    );
+    assert.equal(
+      sqlite
+        .prepare('SELECT COUNT(*) AS count FROM order_status_history WHERE order_id = ?')
+        .get(created.order.id).count,
+      0
+    );
+    assert.equal(fs.existsSync(excelPath), true);
+    assert.equal(fs.readFileSync(excelPath, 'utf8'), excelContents);
   } finally {
     closeTestDatabase(sqlite);
   }

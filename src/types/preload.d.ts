@@ -84,6 +84,7 @@ import type {
   ConfirmOrderDeliveryRequest,
   ConfirmOrderExcelSyncRequest,
   CreateOrderFromPreviewRequest,
+  DeleteOrderRequest,
   DeleteOrderTransactionRequest,
   OrderDetailsView,
   OrderListFilters,
@@ -253,6 +254,7 @@ declare global {
       createOrderFromPreview(
         payload: CreateOrderFromPreviewRequest
       ): Promise<OrderSnapshotView>;
+      deleteOrder(payload: DeleteOrderRequest): Promise<{ deleted: true }>;
       updateNote(payload: UpdateOrderNoteRequest): Promise<OrderDetailsView>;
       updateStatus(payload: UpdateOrderStatusRequest): Promise<OrderDetailsView>;
       confirmDelivery(payload: ConfirmOrderDeliveryRequest): Promise<OrderDetailsView>;
