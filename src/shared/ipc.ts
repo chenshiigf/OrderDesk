@@ -133,6 +133,7 @@ export enum OrderIpcChannel {
   Get = 'order:get',
   CreateFromPreview = 'order:create-from-preview',
   Delete = 'order:delete',
+  UpdateDetails = 'order:update-details',
   UpdateNote = 'order:update-note',
   UpdateStatus = 'order:update-status',
   ConfirmDelivery = 'order:confirm-delivery',

@@ -10,6 +10,7 @@ import type {
   PreviewOrderExcelSyncRequest,
   RecordOrderTransactionRequest,
   UpdateOrderNoteRequest,
+  UpdateOrderDetailsRequest,
   UpdateOrderStatusRequest,
 } from '../../shared/orders/order.ts';
 import { chooseExcelFile } from '../excel/excel-file-service.ts';
@@ -25,6 +26,7 @@ import {
   previewOrderExcelSync,
   recordOrderTransaction,
   relocateOrderExcelFile,
+  updateOrderDetails,
   updateOrderNote,
   updateOrderStatus,
 } from './order-service.ts';
@@ -85,6 +87,19 @@ export function registerOrderHandlers() {
           throw new Error('preview is required');
         }
         return createOrderFromPreview(getActiveDb(), payload);
+      } catch (error) {
+        throw new Error(formatIpcError(error));
+      }
+    }
+  );
+
+  ipcMain.handle(
+    OrderIpcChannel.UpdateDetails,
+    async (_event, payload: UpdateOrderDetailsRequest) => {
+      try {
+        assertObject(payload, 'payload');
+        const orderId = assertPositiveId(payload.orderId, 'order_id');
+        return updateOrderDetails(getActiveDb(), { ...payload, orderId });
       } catch (error) {
         throw new Error(formatIpcError(error));
       }

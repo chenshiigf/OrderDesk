@@ -112,6 +112,7 @@ import type {
   PreviewOrderExcelSyncRequest,
   RecordOrderTransactionRequest,
   RelocateOrderExcelResponse,
+  UpdateOrderDetailsRequest,
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
 } from '@shared/order';
@@ -607,6 +608,8 @@ const orderApi = {
     ) as Promise<OrderSnapshotView>,
   deleteOrder: (payload: DeleteOrderRequest) =>
     ipcRenderer.invoke(OrderIpcChannel.Delete, payload) as Promise<{ deleted: true }>,
+  updateDetails: (payload: UpdateOrderDetailsRequest) =>
+    ipcRenderer.invoke(OrderIpcChannel.UpdateDetails, payload) as Promise<OrderDetailsView>,
   updateNote: (payload: UpdateOrderNoteRequest) =>
     ipcRenderer.invoke(OrderIpcChannel.UpdateNote, payload) as Promise<OrderDetailsView>,
   updateStatus: (payload: UpdateOrderStatusRequest) =>

@@ -93,6 +93,7 @@ import type {
   PreviewOrderExcelSyncRequest,
   RecordOrderTransactionRequest,
   RelocateOrderExcelResponse,
+  UpdateOrderDetailsRequest,
   UpdateOrderNoteRequest,
   UpdateOrderStatusRequest,
 } from '@shared/order';
@@ -255,6 +256,7 @@ declare global {
         payload: CreateOrderFromPreviewRequest
       ): Promise<OrderSnapshotView>;
       deleteOrder(payload: DeleteOrderRequest): Promise<{ deleted: true }>;
+      updateDetails(payload: UpdateOrderDetailsRequest): Promise<OrderDetailsView>;
       updateNote(payload: UpdateOrderNoteRequest): Promise<OrderDetailsView>;
       updateStatus(payload: UpdateOrderStatusRequest): Promise<OrderDetailsView>;
       confirmDelivery(payload: ConfirmOrderDeliveryRequest): Promise<OrderDetailsView>;

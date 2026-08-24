@@ -1,6 +1,10 @@
 import { and, asc, desc, like, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { OrderDatabase, OrderSnapshot } from './order-core.ts';
+import type {
+  OrderDatabase,
+  OrderSnapshot,
+  UpdateOrderDetailsInput,
+} from './order-core.ts';
 import {
   confirmOrderDelivery as confirmOrderDeliveryCore,
   createOrder,
@@ -10,6 +14,7 @@ import {
   isOrderExcelPathKeyUsed,
   recordOrderTransaction as recordOrderTransactionCore,
   setOrderStatus,
+  updateOrderDetails as updateOrderDetailsCore,
   updateOrderFromExcel as updateOrderFromExcelCore,
   updateOrderExcelFile,
   updateOrderNote as updateOrderNoteCore,
@@ -318,6 +323,15 @@ export function updateOrderNote(
   today = localDateText()
 ) {
   updateOrderNoteCore(db, input);
+  return getOrder(db, input.orderId, today);
+}
+
+export function updateOrderDetails(
+  db: OrderDatabase,
+  input: UpdateOrderDetailsInput,
+  today = localDateText()
+) {
+  updateOrderDetailsCore(db, input);
   return getOrder(db, input.orderId, today);
 }
 

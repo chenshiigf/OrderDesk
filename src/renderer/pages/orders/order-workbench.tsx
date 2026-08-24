@@ -59,16 +59,20 @@ import {
   ORDER_STATUS_LABELS,
   ORDER_DEBT_DAYS_VALUES,
   parseYuanAmountFen,
+  shouldConfirmOrderAmountEdit,
   type OrderDebtDaysFilter,
   type OrderDetailsView,
   type OrderListItem,
   type OrderStatus,
   type OrderTransactionType,
+  type UpdateOrderDetailsRequest,
 } from '@shared/orders/order';
 import { useNotification } from '@/providers/notification';
 
 type StatusTab = 'ALL' | OrderStatus;
 type DebtFilter = 'ALL' | OrderDebtDaysFilter;
+
+type EditableOrderValues = Omit<UpdateOrderDetailsRequest, 'orderId'>;
 
 const STATUS_TABS: Array<{
   value: StatusTab;
@@ -82,6 +86,14 @@ const STATUS_TABS: Array<{
   { value: 'PENDING_PAYMENT', label: '待收款', count: 'PENDING_PAYMENT' },
   { value: 'SETTLED', label: '已结清', count: 'SETTLED' },
 ];
+
+const orderActionButtonGroupSx = {
+  width: 82,
+  flex: '0 0 82px',
+  '& .MuiButton-root': { minWidth: 0, px: 0.55 },
+  '& .MuiButton-root:first-of-type': { flex: 1, whiteSpace: 'nowrap' },
+  '& .MuiButton-root:last-of-type': { flex: '0 0 26px', width: 26, px: 0 },
+};
 
 function issueText(issue: ExcelIssue) {
   return issue.field ? `${issue.message}（${issue.field}）` : issue.message;
@@ -148,6 +160,8 @@ export default function OrderWorkbench() {
   const [statusSaving, setStatusSaving] = useState(false);
   const [transactionMenuAnchor, setTransactionMenuAnchor] = useState<HTMLElement | null>(null);
   const [transactionMenuOrder, setTransactionMenuOrder] = useState<OrderListItem | null>(null);
+  const [editMenuAnchor, setEditMenuAnchor] = useState<HTMLElement | null>(null);
+  const [editMenuOrder, setEditMenuOrder] = useState<OrderListItem | null>(null);
   const [transactionDialog, setTransactionDialog] = useState<{
     order: OrderListItem;
     type: OrderTransactionType;
@@ -167,6 +181,11 @@ export default function OrderWorkbench() {
     transactionCount: number;
   } | null>(null);
   const [deletingOrder, setDeletingOrder] = useState(false);
+  const [editOrderTarget, setEditOrderTarget] = useState<OrderDetailsView | null>(null);
+  const [editForm, setEditForm] = useState({ customerName: '', orderDate: '', totalBoxes: '', totalAmount: '' });
+  const [editSaving, setEditSaving] = useState(false);
+  const [pendingEditValues, setPendingEditValues] = useState<EditableOrderValues | null>(null);
+  const [editAmountConfirmOpen, setEditAmountConfirmOpen] = useState(false);
   const [syncLoadingId, setSyncLoadingId] = useState<number | null>(null);
   const [syncPreview, setSyncPreview] = useState<{ order: OrderListItem; preview: ExcelResyncPreview } | null>(null);
   const [syncConfirming, setSyncConfirming] = useState(false);
@@ -488,9 +507,95 @@ export default function OrderWorkbench() {
     }
   };
 
+  const closeEditDialog = () => {
+    if (editSaving || editAmountConfirmOpen) return;
+    setEditOrderTarget(null);
+    setPendingEditValues(null);
+  };
+
+  const openEditOrder = async (order: OrderListItem) => {
+    setEditMenuAnchor(null);
+    setEditMenuOrder(null);
+    if (!window.orderApi) return;
+    try {
+      const details = await window.orderApi.getOrder(order.id);
+      setEditOrderTarget(details);
+      setEditForm({
+        customerName: details.customerName,
+        orderDate: details.orderDate,
+        totalBoxes: String(details.totalBoxes),
+        totalAmount: amountFenToInput(details.totalAmountFen),
+      });
+    } catch (orderError) {
+      showError(orderError instanceof Error ? orderError.message : '订单信息加载失败');
+    }
+  };
+
+  const persistEditOrder = async (values: EditableOrderValues) => {
+    if (!editOrderTarget || !window.orderApi) return;
+    setEditSaving(true);
+    try {
+      await window.orderApi.updateDetails({
+        orderId: editOrderTarget.id,
+        ...values,
+      });
+      showSuccess('订单已更新');
+      setEditAmountConfirmOpen(false);
+      setPendingEditValues(null);
+      setEditOrderTarget(null);
+      await loadOrders();
+    } catch (updateError) {
+      showError(updateError instanceof Error ? updateError.message : '订单保存失败');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const saveEditOrder = async () => {
+    if (!editOrderTarget || !window.orderApi) return;
+    const fields = validateExcelImportPreviewFields({
+      customerName: editForm.customerName,
+      orderDate: editForm.orderDate,
+    });
+    const totals = validateExcelImportTotals(editForm.totalBoxes, editForm.totalAmount);
+    if (!fields.valid || !totals.valid) return;
+
+    const values: EditableOrderValues = {
+      customerName: fields.customerName,
+      orderDate: fields.orderDate,
+      totalBoxes: totals.totalBoxes as number,
+      totalAmountFen: totals.totalAmountFen as number,
+    };
+    if (
+      shouldConfirmOrderAmountEdit(
+        editOrderTarget.totalAmountFen,
+        values.totalAmountFen,
+        editOrderTarget.transactions.length
+      )
+    ) {
+      setPendingEditValues(values);
+      setEditAmountConfirmOpen(true);
+      return;
+    }
+    await persistEditOrder(values);
+  };
+
+  const confirmEditAmountChange = async () => {
+    if (!pendingEditValues) return;
+    await persistEditOrder(pendingEditValues);
+  };
+
+  const cancelEditAmountChange = () => {
+    if (editSaving) return;
+    setPendingEditValues(null);
+    setEditAmountConfirmOpen(false);
+  };
+
   const openDeleteOrder = async (order: OrderListItem) => {
     setTransactionMenuAnchor(null);
     setTransactionMenuOrder(null);
+    setEditMenuAnchor(null);
+    setEditMenuOrder(null);
     if (!window.orderApi) return;
     try {
       const details = await window.orderApi.getOrder(order.id);
@@ -566,6 +671,16 @@ export default function OrderWorkbench() {
   };
 
   const debtFilterLabel = debtFilter === 'ALL' ? '全部' : `${debtFilter}天+`;
+  const editValidation = editOrderTarget
+    ? validateExcelImportPreviewFields({
+      customerName: editForm.customerName,
+      orderDate: editForm.orderDate,
+    })
+    : null;
+  const editTotalsValidation = validateExcelImportTotals(
+    editForm.totalBoxes,
+    editForm.totalAmount
+  );
   const importValidation = preview
     ? validateExcelImportPreviewFields(preview)
     : null;
@@ -728,7 +843,7 @@ export default function OrderWorkbench() {
               <TableCell sx={{ width: 76 }}>状态</TableCell>
               <TableCell sx={{ minWidth: 180 }}>备注</TableCell>
               <TableCell sx={{ width: 76 }}>Excel</TableCell>
-              <TableCell sx={{ width: 88 }}>操作</TableCell>
+              <TableCell sx={{ width: 176 }}>操作</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -874,28 +989,52 @@ export default function OrderWorkbench() {
                       </Stack>
                     )}
                   </TableCell>
-                  <TableCell sx={{ width: 88 }}>
-                    <ButtonGroup
-                      size='small'
-                      variant='outlined'
-                      sx={{ '& .MuiButton-root': { minWidth: 0, px: 0.55 } }}
-                    >
-                      <Button
-                        onClick={() => openSettleDialog(order)}
-                        disabled={order.dueAmountFen <= 0}
+                  <TableCell sx={{ width: 176 }}>
+                    <Stack direction='row' spacing={0.5} sx={{ width: '100%' }}>
+                      <ButtonGroup
+                        size='small'
+                        variant='outlined'
+                        sx={orderActionButtonGroupSx}
                       >
-                        {order.dueAmountFen > 0 ? '结清' : '已结清'}
-                      </Button>
-                      <Button
-                              aria-label='订单操作选项'
-                        onClick={(event) => {
-                          setTransactionMenuAnchor(event.currentTarget);
-                          setTransactionMenuOrder(order);
-                        }}
+                        <Button
+                          onClick={() => openSettleDialog(order)}
+                          disabled={order.dueAmountFen <= 0}
+                        >
+                          {order.dueAmountFen > 0 ? '结清' : '已结清'}
+                        </Button>
+                        <Button
+                          aria-label='结清操作选项'
+                          onClick={(event) => {
+                            setEditMenuAnchor(null);
+                            setEditMenuOrder(null);
+                            setTransactionMenuAnchor(event.currentTarget);
+                            setTransactionMenuOrder(order);
+                          }}
+                        >
+                          <ArrowDropDown fontSize='small' />
+                        </Button>
+                      </ButtonGroup>
+                      <ButtonGroup
+                        size='small'
+                        variant='outlined'
+                        sx={orderActionButtonGroupSx}
                       >
-                        <ArrowDropDown fontSize='small' />
-                      </Button>
-                    </ButtonGroup>
+                        <Button onClick={() => void openEditOrder(order)}>
+                          编辑
+                        </Button>
+                        <Button
+                          aria-label='编辑操作选项'
+                          onClick={(event) => {
+                            setTransactionMenuAnchor(null);
+                            setTransactionMenuOrder(null);
+                            setEditMenuAnchor(event.currentTarget);
+                            setEditMenuOrder(order);
+                          }}
+                        >
+                          <ArrowDropDown fontSize='small' />
+                        </Button>
+                      </ButtonGroup>
+                    </Stack>
                   </TableCell>
                 </TableRow>
               ))
@@ -931,9 +1070,15 @@ export default function OrderWorkbench() {
         <MenuItem onClick={() => transactionMenuOrder && openTransactionDialog(transactionMenuOrder, 'DEDUCTION')}>
           扣款
         </MenuItem>
-        <Divider />
+      </Menu>
+
+      <Menu
+        anchorEl={editMenuAnchor}
+        open={Boolean(editMenuAnchor)}
+        onClose={() => { setEditMenuAnchor(null); setEditMenuOrder(null); }}
+      >
         <MenuItem
-          onClick={() => transactionMenuOrder && void openDeleteOrder(transactionMenuOrder)}
+          onClick={() => editMenuOrder && void openDeleteOrder(editMenuOrder)}
           sx={{ color: 'error.main' }}
         >
           删除订单
@@ -1112,6 +1257,69 @@ export default function OrderWorkbench() {
             disabled={deletingOrder}
           >
             {deletingOrder ? <CircularProgress size={16} color='inherit' /> : '删除订单'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editOrderTarget)}
+        onClose={closeEditDialog}
+        fullWidth
+        maxWidth='xs'
+      >
+        <DialogTitle>编辑订单</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5}>
+            <TextField autoFocus fullWidth size='small' label='客户名称' value={editForm.customerName}
+              onChange={(event) => setEditForm((form) => ({ ...form, customerName: event.target.value }))} error={Boolean(editValidation?.errors.customerName)}
+              helperText={editValidation?.errors.customerName} disabled={editSaving} />
+            <TextField fullWidth size='small' type='date' label='下单日期' value={editForm.orderDate}
+              onChange={(event) => setEditForm((form) => ({ ...form, orderDate: event.target.value }))} InputLabelProps={{ shrink: true }}
+              error={Boolean(editValidation?.errors.orderDate)} helperText={editValidation?.errors.orderDate} disabled={editSaving} />
+            <TextField fullWidth size='small' label='总箱数' value={editForm.totalBoxes}
+              onChange={(event) => setEditForm((form) => ({ ...form, totalBoxes: event.target.value }))} inputProps={{ inputMode: 'numeric' }}
+              error={Boolean(editTotalsValidation.errors.totalBoxes)} helperText={editTotalsValidation.errors.totalBoxes} disabled={editSaving} />
+            <TextField fullWidth size='small' label='总金额（元）' value={editForm.totalAmount}
+              onChange={(event) => setEditForm((form) => ({ ...form, totalAmount: event.target.value }))} InputProps={{ startAdornment: <InputAdornment position='start'>¥</InputAdornment> }}
+              error={Boolean(editTotalsValidation.errors.totalAmountFen)} helperText={editTotalsValidation.errors.totalAmountFen} disabled={editSaving} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeEditDialog} disabled={editSaving}>取消</Button>
+          <Button
+            variant='contained'
+            onClick={() => void saveEditOrder()}
+            disabled={
+              editSaving ||
+              !editValidation?.valid ||
+              !editTotalsValidation.valid
+            }
+          >
+            {editSaving ? <CircularProgress size={16} color='inherit' /> : '保存'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={editAmountConfirmOpen}
+        onClose={cancelEditAmountChange}
+        fullWidth
+        maxWidth='xs'
+      >
+        <DialogTitle>确认修改总金额</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant='body2'>
+            此订单已有收款/扣款记录。修改总金额会影响欠款计算，是否继续？
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={cancelEditAmountChange} disabled={editSaving}>取消</Button>
+          <Button
+            variant='contained'
+            onClick={() => void confirmEditAmountChange()}
+            disabled={editSaving || !pendingEditValues}
+          >
+            {editSaving ? <CircularProgress size={16} color='inherit' /> : '继续保存'}
           </Button>
         </DialogActions>
       </Dialog>

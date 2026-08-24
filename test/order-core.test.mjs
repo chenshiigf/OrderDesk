@@ -12,6 +12,7 @@ import {
   getOrderSnapshot,
   recordOrderTransaction,
   setOrderStatus,
+  updateOrderDetails,
   updateOrderTotalAmount,
 } from '../src/main/order-core.ts';
 import {
@@ -202,6 +203,89 @@ test('总金额变化重新产生欠款时自动恢复 PENDING_PAYMENT', () => {
     });
     assert.equal(updated.order.status, 'PENDING_PAYMENT');
     assert.equal(updated.balance.dueFen, 500_000);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('编辑订单只更新四个索引字段，不修改流水、状态或历史', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrder(
+      db,
+      orderInput({ deliveryDate: '2026-08-10', note: '保留备注' })
+    );
+    setOrderStatus(db, {
+      orderId: created.order.id,
+      status: 'PENDING_PAYMENT',
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'PAYMENT',
+      amountFen: 500_000,
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'DEDUCTION',
+      amountFen: 100_000,
+    });
+    const beforeHistory = historyRows(sqlite, created.order.id);
+    const beforeTransactions = sqlite
+      .prepare(
+        'SELECT id, order_id, type, amount_fen, note FROM order_transactions WHERE order_id = ? ORDER BY id'
+      )
+      .all(created.order.id);
+
+    const updated = updateOrderDetails(db, {
+      orderId: created.order.id,
+      customerName: '  修改后的客户  ',
+      orderDate: '2026-08-22',
+      totalBoxes: 18,
+      totalAmountFen: 2_500_000,
+    });
+
+    assert.equal(updated.order.customerName, '修改后的客户');
+    assert.equal(updated.order.orderDate, '2026-08-22');
+    assert.equal(updated.order.totalBoxes, 18);
+    assert.equal(updated.order.totalAmountFen, 2_500_000);
+    assert.equal(updated.order.status, 'PENDING_PAYMENT');
+    assert.equal(updated.order.deliveryDate, '2026-08-10');
+    assert.equal(updated.order.note, '保留备注');
+    assert.deepEqual(updated.balance, {
+      paidFen: 500_000,
+      deductionsFen: 100_000,
+      receivableFen: 2_400_000,
+      dueFen: 1_900_000,
+    });
+    assert.deepEqual(historyRows(sqlite, created.order.id), beforeHistory);
+    assert.deepEqual(
+      sqlite
+        .prepare(
+          'SELECT id, order_id, type, amount_fen, note FROM order_transactions WHERE order_id = ? ORDER BY id'
+        )
+        .all(created.order.id),
+      beforeTransactions
+    );
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('编辑订单沿用四字段校验，拒绝非法日期、箱数和金额', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrder(db, orderInput());
+    const base = {
+      orderId: created.order.id,
+      customerName: '有效客户',
+      orderDate: '2026-08-22',
+      totalBoxes: 3,
+      totalAmountFen: 100,
+    };
+    assert.throws(() => updateOrderDetails(db, { ...base, orderDate: '2026-02-30' }), /order_date/i);
+    assert.throws(() => updateOrderDetails(db, { ...base, totalBoxes: -1 }), /total_boxes/i);
+    assert.throws(() => updateOrderDetails(db, { ...base, totalAmountFen: -1 }), /total_amount_fen/i);
+    assert.equal(getOrderSnapshot(db, created.order.id).order.customerName, '测试客户');
   } finally {
     closeTestDatabase(sqlite);
   }

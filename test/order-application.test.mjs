@@ -17,6 +17,7 @@ import {
   deleteOrder,
   listOrders,
   relocateOrderExcelFile,
+  updateOrderDetails,
   updateOrderNote,
 } from '../src/main/order-service.ts';
 import {
@@ -27,6 +28,7 @@ import {
   formatFenCurrency,
   formatOrderDateDisplay,
   isOrderFinancialAmountVisible,
+  shouldConfirmOrderAmountEdit,
 } from '../src/shared/order.ts';
 
 const migrationsFolder = path.join(process.cwd(), 'drizzle');
@@ -629,6 +631,98 @@ test('Order service 删除订单时保留原始 Excel 并清理关联工作台�
   } finally {
     closeTestDatabase(sqlite);
   }
+});
+
+test('Order service 编辑订单保存最终四字段并保留流水和 Excel 原件', () => {
+  const { db, sqlite } = openTestDatabase();
+  const excelPath = path.join(tempDir, 'edit-order-original.xlsx');
+  const excelContents = 'original Excel content';
+  fs.writeFileSync(excelPath, excelContents);
+  try {
+    const created = createOrder(db, {
+      customerName: '原客户',
+      orderDate: '2026-08-17',
+      deliveryDate: '2026-08-20',
+      totalBoxes: 7,
+      totalAmountFen: 2_000_000,
+      excelPath,
+      excelFilename: path.basename(excelPath),
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'PAYMENT',
+      amountFen: 500_000,
+    });
+    recordOrderTransaction(db, {
+      orderId: created.order.id,
+      type: 'DEDUCTION',
+      amountFen: 100_000,
+    });
+    const beforeHistory = sqlite
+      .prepare('SELECT from_status, to_status FROM order_status_history WHERE order_id = ? ORDER BY id')
+      .all(created.order.id);
+    const beforeTransactions = sqlite
+      .prepare('SELECT id, type, amount_fen, note FROM order_transactions WHERE order_id = ? ORDER BY id')
+      .all(created.order.id);
+
+    const updated = updateOrderDetails(db, {
+      orderId: created.order.id,
+      customerName: '  新客户  ',
+      orderDate: '2026-08-23',
+      totalBoxes: 9,
+      totalAmountFen: 2_500_050,
+    }, '2026-08-24');
+
+    assert.equal(updated.customerName, '新客户');
+    assert.equal(updated.orderDate, '2026-08-23');
+    assert.equal(updated.totalBoxes, 9);
+    assert.equal(updated.totalAmountFen, 2_500_050);
+    assert.equal(updated.paidAmountFen, 500_000);
+    assert.equal(updated.deductionAmountFen, 100_000);
+    assert.equal(updated.dueAmountFen, 1_900_050);
+    assert.equal(updated.deliveryDate, '2026-08-20');
+    assert.equal(updated.excelPath, excelPath);
+    assert.deepEqual(
+      sqlite
+        .prepare('SELECT from_status, to_status FROM order_status_history WHERE order_id = ? ORDER BY id')
+        .all(created.order.id),
+      beforeHistory
+    );
+    assert.deepEqual(
+      sqlite
+        .prepare('SELECT id, type, amount_fen, note FROM order_transactions WHERE order_id = ? ORDER BY id')
+        .all(created.order.id),
+      beforeTransactions
+    );
+    assert.equal(fs.readFileSync(excelPath, 'utf8'), excelContents);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('编辑订单复用日期、箱数和金额校验', () => {
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, previewFor({ filename: 'edit-validation.xlsx' }));
+    const base = {
+      orderId: created.order.id,
+      customerName: '有效客户',
+      orderDate: '2026-08-22',
+      totalBoxes: 3,
+      totalAmountFen: 100,
+    };
+    assert.throws(() => updateOrderDetails(db, { ...base, orderDate: '2026-02-30' }), /order_date/i);
+    assert.throws(() => updateOrderDetails(db, { ...base, totalBoxes: -1 }), /total_boxes/i);
+    assert.throws(() => updateOrderDetails(db, { ...base, totalAmountFen: -1 }), /total_amount_fen/i);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('只有已有流水且总金额变化时才需要编辑确认', () => {
+  assert.equal(shouldConfirmOrderAmountEdit(100, 200, 1), true);
+  assert.equal(shouldConfirmOrderAmountEdit(100, 100, 1), false);
+  assert.equal(shouldConfirmOrderAmountEdit(100, 200, 0), false);
 });
 
 test('订单列表支持状态筛选、客户/备注搜索和状态数量', () => {

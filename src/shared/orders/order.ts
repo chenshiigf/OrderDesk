@@ -122,6 +122,14 @@ export interface DeleteOrderRequest {
   orderId: number;
 }
 
+export interface UpdateOrderDetailsRequest {
+  orderId: number;
+  customerName: string;
+  orderDate: string;
+  totalBoxes: number;
+  totalAmountFen: number;
+}
+
 export interface UpdateOrderNoteRequest {
   orderId: number;
   note: string | null;
@@ -232,6 +240,12 @@ export function calculateOrderBalance(
   const dueFen = Math.max(receivableFen - paidFen, 0);
   return { paidFen, deductionsFen, receivableFen, dueFen };
 }
+
+export const shouldConfirmOrderAmountEdit = (
+  currentAmountFen: number,
+  nextAmountFen: number,
+  transactionCount: number
+) => transactionCount > 0 && currentAmountFen !== nextAmountFen;
 
 function parseDateText(value: string, field = 'date') {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);

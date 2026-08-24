@@ -72,6 +72,8 @@ export interface UpdateOrderFromExcelInput {
   totalAmountFen: number;
 }
 
+export type UpdateOrderDetailsInput = UpdateOrderFromExcelInput;
+
 export interface UpdateOrderNoteInput {
   orderId: number;
   note: string | null;
@@ -98,6 +100,20 @@ function assertPositiveInteger(value: number, field: string) {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`${field} must be a positive integer`);
   }
+}
+
+function assertEditableOrderDetails(
+  input: Pick<UpdateOrderDetailsInput, 'customerName' | 'orderDate' | 'totalBoxes' | 'totalAmountFen'>
+) {
+  if (typeof input.customerName !== 'string' || input.customerName.trim() === '') {
+    throw new Error('customer_name must not be blank');
+  }
+  if (typeof input.orderDate !== 'string') {
+    throw new Error('order_date must be text');
+  }
+  assertValidLocalDate(input.orderDate, 'order_date');
+  assertNonNegativeInteger(input.totalBoxes, 'total_boxes');
+  assertNonNegativeInteger(input.totalAmountFen, 'total_amount_fen');
 }
 
 function getOrder(executor: OrderExecutor, orderId: number) {
@@ -348,12 +364,7 @@ export function updateOrderFromExcel(
   db: OrderDatabase,
   input: UpdateOrderFromExcelInput
 ): OrderSnapshot {
-  if (typeof input.customerName !== 'string' || input.customerName.trim() === '') {
-    throw new Error('customer_name must not be blank');
-  }
-  assertValidLocalDate(input.orderDate, 'order_date');
-  assertNonNegativeInteger(input.totalBoxes, 'total_boxes');
-  assertNonNegativeInteger(input.totalAmountFen, 'total_amount_fen');
+  assertEditableOrderDetails(input);
 
   return db.transaction((transaction) => {
     const executor = asExecutor(transaction);
@@ -374,6 +385,34 @@ export function updateOrderFromExcel(
       throw new Error(`Order ${current.id} not found`);
     }
     return synchronizeAutomaticStatus(executor, updated);
+  });
+}
+
+export function updateOrderDetails(
+  db: OrderDatabase,
+  input: UpdateOrderDetailsInput
+): OrderSnapshot {
+  assertEditableOrderDetails(input);
+
+  return db.transaction((transaction) => {
+    const executor = asExecutor(transaction);
+    const current = getOrder(executor, input.orderId);
+    const updated = executor
+      .update(ordersTable)
+      .set({
+        customerName: input.customerName.trim(),
+        orderDate: input.orderDate,
+        totalBoxes: input.totalBoxes,
+        totalAmountFen: input.totalAmountFen,
+        updatedAt: new Date(),
+      })
+      .where(eq(ordersTable.id, current.id))
+      .returning()
+      .get();
+    if (!updated) {
+      throw new Error(`Order ${current.id} not found`);
+    }
+    return snapshotFor(executor, updated);
   });
 }
 
