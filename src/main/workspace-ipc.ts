@@ -1,10 +1,14 @@
-import { dialog, ipcMain, shell } from 'electron';
+import { app, dialog, ipcMain, shell } from 'electron';
 import { WorkspaceIpcChannel, formatIpcError } from '@shared/ipc';
 import type { WorkspaceBootstrap } from './workspace-bootstrap';
 import {
+  assertValidOrderDeskBackup,
   createNamedDatabaseBackup,
   getBackupDirectory,
+  restoreDatabaseBackup,
 } from './database-backup-service';
+import { closeActiveDb, openWorkspaceDatabase } from './company-manager';
+import { scheduleRestoreRestart } from './workspace-restart';
 import type { WorkspaceStartupState } from '@shared/workspace';
 
 interface WorkspaceRuntime {
@@ -14,6 +18,19 @@ interface WorkspaceRuntime {
 }
 
 let runtime: WorkspaceRuntime | null = null;
+let restoreInProgress = false;
+
+type RestoreBackupSelection =
+  | { cancelled: true }
+  | { cancelled: false; path: string };
+
+interface RestoreBackupResult {
+  restored: true;
+  path: string;
+  beforeRestoreBackupPath: string;
+  restartMode: 'development' | 'packaged';
+  message: string;
+}
 
 export function configureWorkspaceRuntime(nextRuntime: WorkspaceRuntime) {
   runtime = nextRuntime;
@@ -42,6 +59,27 @@ async function chooseAndOpenDatabase(): Promise<
     cancelled: false,
     state: await currentRuntime.bootstrap.selectDatabase(result.filePaths[0]),
   };
+}
+
+async function chooseRestoreBackup(): Promise<RestoreBackupSelection> {
+  const currentRuntime = requireRuntime();
+  const result = await dialog.showOpenDialog({
+    defaultPath: currentRuntime.backupDirectory,
+    properties: ['openFile'],
+    filters: [
+      {
+        name: '订单工作台备份',
+        extensions: ['odbak', 'db'],
+      },
+    ],
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return { cancelled: true };
+  }
+
+  const backupPath = result.filePaths[0];
+  assertValidOrderDeskBackup(backupPath);
+  return { cancelled: false, path: backupPath };
 }
 
 export function registerWorkspaceHandlers() {
@@ -116,5 +154,76 @@ export function registerWorkspaceHandlers() {
       throw new Error(formatIpcError(error));
     }
   });
-}
 
+  ipcMain.handle(WorkspaceIpcChannel.ChooseRestoreBackup, async () => {
+    try {
+      return await chooseRestoreBackup();
+    } catch (error) {
+      throw new Error(formatIpcError(error));
+    }
+  });
+
+  ipcMain.handle(
+    WorkspaceIpcChannel.RestoreBackup,
+    async (_event, backupPath: string): Promise<RestoreBackupResult> => {
+      if (restoreInProgress) {
+        throw new Error('恢复操作正在进行，请稍候。');
+      }
+      restoreInProgress = true;
+      let currentDatabasePath: string | null = null;
+      let databaseClosed = false;
+      try {
+        const currentRuntime = requireRuntime();
+        const state = currentRuntime.bootstrap.getState();
+        if (state.status !== 'ready' || !state.path) {
+          throw new Error('当前没有已打开的数据文件。');
+        }
+        currentDatabasePath = state.path;
+
+        // The file is checked again here to protect the confirmation step
+        // against a changed, moved, or damaged file after selection.
+        assertValidOrderDeskBackup(backupPath);
+        const result = await restoreDatabaseBackup(
+          backupPath,
+          state.path,
+          currentRuntime.backupDirectory,
+          {
+            beforeReplace: () => {
+              closeActiveDb();
+              databaseClosed = true;
+            },
+          }
+        );
+
+        const restart = scheduleRestoreRestart(
+          app.isPackaged ? 'packaged' : 'development',
+          {
+            relaunch: () => app.relaunch(),
+            exit: (code) => app.exit(code),
+            quit: () => app.quit(),
+          }
+        );
+        return {
+          restored: true,
+          path: result.path,
+          beforeRestoreBackupPath: result.beforeRestoreBackupPath,
+          restartMode: restart.mode,
+          message: restart.message,
+        };
+      } catch (error) {
+        if (databaseClosed && currentDatabasePath) {
+          try {
+            openWorkspaceDatabase(currentDatabasePath, { create: false });
+          } catch {
+            throw new Error(
+              '恢复失败，原数据库已保留，但重新打开失败，请重启工作台。'
+            );
+          }
+        }
+        throw new Error(formatIpcError(error));
+      } finally {
+        restoreInProgress = false;
+      }
+    }
+  );
+}

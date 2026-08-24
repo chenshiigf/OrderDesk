@@ -6,6 +6,7 @@ import {
   isValidSqliteBackup,
   rotateAutomaticBackups,
 } from './database-backup-service.ts';
+import type { BackupKind } from './database-backup-service.ts';
 import {
   loadWorkspaceState,
   saveWorkspaceState,
@@ -37,9 +38,9 @@ export interface WorkspaceBootstrapOptions {
   createBackup?: (
     sourcePath: string,
     backupDirectory: string,
-    kind: 'takeover' | 'auto' | 'manual',
+    kind: BackupKind,
     now?: Date
-  ) => Promise<{ path: string; databaseId: string; kind: 'takeover' | 'auto' | 'manual' }>;
+  ) => Promise<{ path: string; databaseId: string; kind: BackupKind }>;
   logger?: Pick<Console, 'error' | 'warn'>;
 }
 

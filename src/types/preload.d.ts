@@ -280,6 +280,17 @@ declare global {
         kind: 'manual';
       }>;
       openBackupFolder(): Promise<{ opened: true; path: string }>;
+      chooseRestoreBackup(): Promise<
+        | { cancelled: true }
+        | { cancelled: false; path: string }
+      >;
+      restoreBackup(backupPath: string): Promise<{
+        restored: true;
+        path: string;
+        beforeRestoreBackupPath: string;
+        restartMode: 'development' | 'packaged';
+        message: string;
+      }>;
     };
   }
 }

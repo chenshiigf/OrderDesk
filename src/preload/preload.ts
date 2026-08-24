@@ -657,6 +657,24 @@ const workspaceApi = {
       opened: true;
       path: string;
     }>,
+  chooseRestoreBackup: () =>
+    ipcRenderer.invoke(
+      WorkspaceIpcChannel.ChooseRestoreBackup
+    ) as Promise<
+      | { cancelled: true }
+      | { cancelled: false; path: string }
+    >,
+  restoreBackup: (backupPath: string) =>
+    ipcRenderer.invoke(
+      WorkspaceIpcChannel.RestoreBackup,
+      backupPath
+    ) as Promise<{
+      restored: true;
+      path: string;
+      beforeRestoreBackupPath: string;
+      restartMode: 'development' | 'packaged';
+      message: string;
+    }>,
 };
 
 contextBridge.exposeInMainWorld('companyApi', companyApi);

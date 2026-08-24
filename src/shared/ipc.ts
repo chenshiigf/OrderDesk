@@ -149,6 +149,8 @@ export enum WorkspaceIpcChannel {
   GetInfo = 'workspace:get-info',
   ManualBackup = 'workspace:manual-backup',
   OpenBackupFolder = 'workspace:open-backup-folder',
+  ChooseRestoreBackup = 'workspace:choose-restore-backup',
+  RestoreBackup = 'workspace:restore-backup',
 }
 
 export function formatIpcError(error: unknown) {
