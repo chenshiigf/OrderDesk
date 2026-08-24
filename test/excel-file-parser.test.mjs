@@ -30,6 +30,9 @@ let missingDatePath;
 let missingAmountPath;
 let missingAllPath;
 let partialDatePath;
+let fallbackPath;
+let fallbackAllMissingPath;
+let hiddenWorksheetPath;
 
 const fixtureProfile = {
   id: 'test-fixture-order-profile',
@@ -42,9 +45,12 @@ const fixtureProfile = {
   },
 };
 
-async function writeFixture(filePath, values = {}) {
+async function writeFixture(filePath, values = {}, options = {}) {
   const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet('Order');
+  const worksheet = workbook.addWorksheet(options.worksheetName ?? 'Order');
+  if (options.worksheetState) {
+    worksheet.state = options.worksheetState;
+  }
   worksheet.getCell('B1').value =
     values.customerName === undefined ? '张三' : values.customerName;
   worksheet.getCell('B2').value =
@@ -69,6 +75,9 @@ before(async () => {
   missingAmountPath = path.join(fixtureDirectory, 'missing-amount.xlsx');
   missingAllPath = path.join(fixtureDirectory, 'missing-all.xlsx');
   partialDatePath = path.join(fixtureDirectory, '2026-08.xlsx');
+  fallbackPath = path.join(fixtureDirectory, 'fallback-sheet-name.xlsx');
+  fallbackAllMissingPath = path.join(fixtureDirectory, 'fallback-all-missing.xlsx');
+  hiddenWorksheetPath = path.join(fixtureDirectory, 'hidden-worksheet.xlsx');
 
   await writeFixture(fixturePath);
   await copyFile(fixturePath, fixtureXlsmPath);
@@ -84,6 +93,22 @@ before(async () => {
     totalAmountFen: '',
   });
   await writeFixture(partialDatePath, { orderDate: '2026.8' });
+  await writeFixture(fallbackPath, {}, { worksheetName: '工作表1' });
+  await writeFixture(
+    fallbackAllMissingPath,
+    {
+      customerName: '',
+      orderDate: '',
+      totalBoxes: 'not-a-number',
+      totalAmountFen: 'not-an-amount',
+    },
+    { worksheetName: '工作表1' }
+  );
+  await writeFixture(
+    hiddenWorksheetPath,
+    {},
+    { worksheetName: '隐藏表', worksheetState: 'hidden' }
+  );
 });
 
 after(async () => {
@@ -232,6 +257,18 @@ test('ExcelJS fixture 能解析四个订单字段和公式缓存值', async () =
   assert.deepEqual(preview.errors, []);
 });
 
+test('配置工作表不存在时回退到可见工作表并继续解析', async () => {
+  const preview = await parseExcelOrderPreview(fallbackPath, fixtureProfile);
+  assert.equal(preview.customerName, '张三');
+  assert.equal(preview.orderDate, '2026-08-20');
+  assert.equal(preview.totalBoxes, 36);
+  assert.equal(preview.totalAmountFen, 2_000_000);
+  assert.equal(
+    preview.errors.some((issue) => issue.code === 'WORKSHEET_NOT_FOUND'),
+    false
+  );
+});
+
 test('.xlsm 允许解析，.xls 被明确拒绝', async () => {
   const preview = await parseExcelOrderPreview(fixtureXlsmPath, fixtureProfile);
   assert.deepEqual(preview.errors, []);
@@ -324,6 +361,48 @@ test('可读取 Excel 的四个索引字段全部缺失时仍返回可编辑预�
   assert.equal(
     new Set(preview.warnings.map((issue) => issue.field)).size,
     4
+  );
+});
+
+test('fallback 工作表字段全部无法识别时仍返回可编辑预览', async () => {
+  const preview = await parseExcelOrderPreview(
+    fallbackAllMissingPath,
+    fixtureProfile
+  );
+  assert.equal(preview.customerName, null);
+  assert.equal(preview.orderDate, null);
+  assert.equal(preview.totalBoxes, null);
+  assert.equal(preview.totalAmountFen, null);
+  assert.deepEqual(preview.errors, []);
+  assert.equal(
+    new Set(preview.warnings.map((issue) => issue.field)).size,
+    4
+  );
+});
+
+test('没有可见工作表时仍作为真正的工作表错误阻断', async () => {
+  const preview = await parseExcelOrderPreview(
+    hiddenWorksheetPath,
+    fixtureProfile
+  );
+  assert.ok(
+    preview.errors.some((issue) => issue.code === 'WORKSHEET_NOT_FOUND')
+  );
+});
+
+test('工作簿没有任何 worksheet 时作为真正的工作表错误阻断', async () => {
+  const preview = await parseExcelOrderPreview(
+    fixturePath,
+    fixtureProfile,
+    {
+      createWorkbook: () => ({
+        worksheets: [],
+        xlsx: { readFile: async () => {} },
+      }),
+    }
+  );
+  assert.ok(
+    preview.errors.some((issue) => issue.code === 'WORKSHEET_NOT_FOUND')
   );
 });
 

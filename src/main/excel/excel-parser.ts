@@ -25,6 +25,7 @@ interface WorkbookCell {
 
 interface WorksheetLike {
   name: string;
+  state?: 'visible' | 'hidden' | 'veryHidden';
   getCell(address: string): WorkbookCell;
   rowCount?: number;
   actualRowCount?: number;
@@ -695,13 +696,25 @@ function parseFilenameDate(filename: string) {
 }
 
 function getWorksheet(workbook: WorkbookLike, profile: ExcelTemplateProfile) {
+  let configuredWorksheet: WorksheetLike | undefined;
   if (profile.worksheet.name) {
-    return workbook.worksheets.find((worksheet) => worksheet.name === profile.worksheet.name);
+    configuredWorksheet = workbook.worksheets.find(
+      (worksheet) => worksheet.name === profile.worksheet.name
+    );
+  } else if (profile.worksheet.index !== undefined) {
+    configuredWorksheet = workbook.worksheets[profile.worksheet.index];
   }
-  if (profile.worksheet.index !== undefined) {
-    return workbook.worksheets[profile.worksheet.index];
+  if (configuredWorksheet) {
+    return configuredWorksheet;
   }
-  return undefined;
+
+  // External workbooks often use a different worksheet name. Once the
+  // configured worksheet is unavailable, use the first visible worksheet so
+  // field recognition can continue and the user can manually complete the
+  // preview. Hidden sheets are not suitable fallback candidates.
+  return workbook.worksheets.find(
+    (worksheet) => worksheet.state !== 'hidden' && worksheet.state !== 'veryHidden'
+  );
 }
 
 export async function parseExcelOrderPreview(
@@ -751,7 +764,7 @@ export async function parseExcelOrderPreview(
     const worksheet = getWorksheet(workbook, profile);
     if (!worksheet) {
       preview.errors.push(
-        errorIssue('WORKSHEET_NOT_FOUND', 'Configured worksheet was not found')
+        errorIssue('WORKSHEET_NOT_FOUND', '工作簿中没有可用的可见工作表')
       );
       return preview;
     }

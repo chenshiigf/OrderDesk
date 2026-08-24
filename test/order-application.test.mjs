@@ -34,7 +34,7 @@ const fixturePath = path.join(tempDir, '翰禾订单.xlsx');
 
 async function writeProductionFixture(filePath, options = {}) {
   const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet('Sheet1');
+  const worksheet = workbook.addWorksheet(options.worksheetName ?? 'Sheet1');
   const layout = {
     image: 'C',
     size: 'D',
@@ -141,6 +141,35 @@ test('生产 profile 按动态合计行解析真实订单四个字段', async ()
   assert.equal(preview.totalBoxes, 7);
   assert.equal(preview.totalAmountFen, 2_053_680);
   assert.deepEqual(preview.errors, []);
+});
+
+test('配置工作表不存在时回退到工作表1并继续识别订单字段', async () => {
+  const fallbackPath = path.join(tempDir, 'external-worksheet-name.xlsx');
+  await writeProductionFixture(fallbackPath, {
+    worksheetName: '工作表1',
+    includeHeaders: true,
+    layout: { boxes: 'D', amount: 'I', size: 'J' },
+    headerLabels: {
+      boxes: '箱数\nCTNS',
+      amount: '总金额\nAMOUNT',
+      size: '尺寸\nsize',
+    },
+    totalRow: 7,
+    totalBoxes: 32,
+    totalAmountYuan: 3404,
+  });
+  const preview = await parseExcelOrderPreview(
+    fallbackPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.equal(preview.customerName, '翰禾');
+  assert.equal(preview.orderDate, '2026-08-17');
+  assert.equal(preview.totalBoxes, 32);
+  assert.equal(preview.totalAmountFen, 340_400);
+  assert.equal(
+    preview.errors.some((issue) => issue.code === 'WORKSHEET_NOT_FOUND'),
+    false
+  );
 });
 
 test('生产 profile 按表头识别两种商品列顺序', async () => {
@@ -313,6 +342,48 @@ test('四项自动识别均失败后人工补齐仍可确认导入', async () =>
     assert.equal(created.order.orderDate, '2026-08-14');
     assert.equal(created.order.totalBoxes, 32);
     assert.equal(created.order.totalAmountFen, 340_400);
+  } finally {
+    closeTestDatabase(sqlite);
+  }
+});
+
+test('fallback 工作表四项均未识别时人工补齐仍可确认导入', async () => {
+  const fallbackAllMissingPath = path.join(
+    tempDir,
+    'external-worksheet-all-fields-missing.xlsx'
+  );
+  await writeProductionFixture(fallbackAllMissingPath, {
+    worksheetName: '工作表1',
+    customerName: '',
+    orderDate: '2026.6.',
+    anchorRows: 'missing',
+  });
+  const parsed = await parseExcelOrderPreview(
+    fallbackAllMissingPath,
+    PRODUCTION_ORDER_EXCEL_PROFILE
+  );
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.customerName, null);
+  assert.equal(parsed.orderDate, null);
+  assert.equal(parsed.totalBoxes, null);
+  assert.equal(parsed.totalAmountFen, null);
+
+  const { db, sqlite } = openTestDatabase();
+  try {
+    const created = createOrderFromPreview(db, {
+      preview: {
+        ...parsed,
+        customerName: '人工客户',
+        orderDate: '2026-08-01',
+        totalBoxes: 50,
+        totalAmountFen: 555_500,
+      },
+      note: null,
+    });
+    assert.equal(created.order.customerName, '人工客户');
+    assert.equal(created.order.orderDate, '2026-08-01');
+    assert.equal(created.order.totalBoxes, 50);
+    assert.equal(created.order.totalAmountFen, 555_500);
   } finally {
     closeTestDatabase(sqlite);
   }
