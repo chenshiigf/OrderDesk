@@ -101,6 +101,9 @@ import type { WorkspaceStartupState } from '@shared/workspace';
 
 declare global {
   interface Window {
+    appApi?: {
+      getVersion(): Promise<string>;
+    };
     companyApi?: {
       createCompany(payload: CreateCompanyRequest): Promise<string>;
       openCompany(filePath: string): Promise<void>;

@@ -27,6 +27,7 @@ import {
   configureWorkspaceRuntime,
   registerWorkspaceHandlers,
 } from './workspace-ipc';
+import { registerAppHandlers } from './app-ipc';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -167,3 +168,4 @@ registerReportHandlers();
 registerExcelHandlers();
 registerOrderHandlers();
 registerWorkspaceHandlers();
+registerAppHandlers();

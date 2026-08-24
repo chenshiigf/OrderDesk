@@ -48,6 +48,7 @@ import {
   InvoiceDashboardStats,
 } from '@shared/invoice';
 import {
+  AppIpcChannel,
   CompanyIpcChannel,
   CustomerIpcChannel,
   InvoiceSeriesIpcChannel,
@@ -711,6 +712,11 @@ const workspaceApi = {
     }>,
 };
 
+const appApi = {
+  getVersion: () =>
+    ipcRenderer.invoke(AppIpcChannel.GetVersion) as Promise<string>,
+};
+
 contextBridge.exposeInMainWorld('companyApi', companyApi);
 contextBridge.exposeInMainWorld('customerApi', customerApi);
 contextBridge.exposeInMainWorld('invoiceSeriesApi', invoiceSeriesApi);
@@ -725,3 +731,4 @@ contextBridge.exposeInMainWorld('reportApi', reportApi);
 contextBridge.exposeInMainWorld('excelApi', excelApi);
 contextBridge.exposeInMainWorld('orderApi', orderApi);
 contextBridge.exposeInMainWorld('workspaceApi', workspaceApi);
+contextBridge.exposeInMainWorld('appApi', appApi);

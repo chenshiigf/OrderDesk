@@ -73,6 +73,7 @@ function formatBackupSize(sizeBytes: number) {
 
 export default function WorkspaceSettings() {
   const { showError, showSuccess } = useNotification();
+  const [appVersion, setAppVersion] = useState<string | null>(null);
   const [dataPath, setDataPath] = useState('');
   const [backupPath, setBackupPath] = useState('');
   const [recentBackups, setRecentBackups] = useState<RecentBackup[]>([]);
@@ -111,6 +112,14 @@ export default function WorkspaceSettings() {
   }, []);
 
   useEffect(() => {
+    void (async () => {
+      if (!window.appApi) return;
+      try {
+        setAppVersion(await window.appApi.getVersion());
+      } catch {
+        setAppVersion(null);
+      }
+    })();
     void (async () => {
       if (!window.workspaceApi) return;
       try {
@@ -383,6 +392,12 @@ export default function WorkspaceSettings() {
           恢复前会自动创建当前数据的安全备份；原始 Excel 文件不会被修改。
         </Typography>
       </Card>
+
+      {appVersion ? (
+        <Typography variant='caption' color='text.secondary' sx={{ alignSelf: 'flex-end' }}>
+          当前版本：V{appVersion}
+        </Typography>
+      ) : null}
 
       <Dialog
         open={restoreCandidate !== null}

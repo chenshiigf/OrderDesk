@@ -157,6 +157,10 @@ export enum WorkspaceIpcChannel {
   RestoreBackup = 'workspace:restore-backup',
 }
 
+export enum AppIpcChannel {
+  GetVersion = 'app:get-version',
+}
+
 export function formatIpcError(error: unknown) {
   if (error instanceof Error) {
     return error.message;
